@@ -181,7 +181,10 @@ class SesionNavegador:
         self._forzar.clear()
         try:
             with sync_playwright() as p:
-                self._browser = p.chromium.launch(headless=not visible)
+                _px = os.getenv("SEACE_PROXY", "").strip().replace("socks5h://", "socks5://")
+                self._browser = p.chromium.launch(
+                    headless=not visible,
+                    **({"proxy": {"server": _px}} if _px else {}))
                 try:
                     self._login_y_avisar()
                     while True:

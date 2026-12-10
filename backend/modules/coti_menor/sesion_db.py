@@ -16,7 +16,7 @@ def asegurar_tabla() -> None:
         con.execute(
             """CREATE TABLE IF NOT EXISTS seace_sesion (
                  id INT PRIMARY KEY,
-                 authorization TEXT,
+                 "authorization" TEXT,
                  expira_en DOUBLE PRECISION DEFAULT 0,
                  activa BOOLEAN DEFAULT FALSE,
                  error TEXT DEFAULT '',
@@ -37,7 +37,7 @@ class SesionRemota:
             con = abrir_db()
             try:
                 r = con.execute(
-                    "SELECT authorization, expira_en, activa, error, orden, latido "
+                    'SELECT "authorization", expira_en, activa, error, orden, latido '
                     "FROM seace_sesion WHERE id=1").fetchone()
                 return dict(r) if r else {}
             finally:
@@ -89,7 +89,7 @@ def _publicar() -> None:
     con = abrir_db()
     try:
         con.execute(
-            "UPDATE seace_sesion SET authorization=?, expira_en=?, activa=?, error=?, latido=? WHERE id=1",
+            'UPDATE seace_sesion SET "authorization"=?, expira_en=?, activa=?, error=?, latido=? WHERE id=1',
             (txt, expira, bool(est["activa"]), est["error"], time.time()))
         con.commit()
     finally:

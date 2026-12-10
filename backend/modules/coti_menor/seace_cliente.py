@@ -123,7 +123,10 @@ class SeaceClient:
         self._nueva_sesion()
 
     def _nueva_sesion(self):
-        self.s = cffi_requests.Session(impersonate="chrome")
+        _px = os.getenv("SEACE_PROXY", "").strip()
+        self.s = cffi_requests.Session(
+            impersonate="chrome",
+            **({"proxies": {"http": _px, "https": _px}} if _px else {}))
         self.s.headers.update({
             "accept": "application/json",
             "accept-language": "es-ES,es;q=0.9,en;q=0.8",
