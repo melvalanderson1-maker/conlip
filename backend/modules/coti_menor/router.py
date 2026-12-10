@@ -57,7 +57,7 @@ def stats():
 
 @router.get("/contratos")
 def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: bool = False,
-           resultado: str = "", cot: str = "", mias: bool = False,
+           resultado: str = "", cot: str = "", mias: bool = False, filtro_id: int | None = None,
            page: int = 1, page_size: int = 25, yo: dict = VER):
     page_size = min(max(page_size, 1), 100)
     q, objeto = q.strip()[:100], objeto.strip()[:60]
@@ -82,6 +82,31 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
                 sub += " AND (creado_por=? OR actualizado_por=? OR enviada_por=?)"
                 args += [yo["usuario"]] * 3
             where.append(f"id_contrato IN ({sub})")
+    if filtro_id:
+        if not eid:
+            where.append("1=0")
+        else:
+            c0 = abrir_db()
+            try:
+                fl = c0.execute(
+                    "SELECT incluir, excluir, objeto FROM filtros_menor "
+                    "WHERE id=? AND empresa_id=? AND (compartido=1 OR usuario_id=?)",
+                    (filtro_id, eid, yo["id"])).fetchone()
+            finally:
+                c0.close()
+            if not fl:
+                where.append("1=0")
+            else:
+                inc = [t for t in (fl["incluir"] or []) if t.strip()]
+                if inc:
+                    where.append("(" + " OR ".join(["descripcion ILIKE ?"] * len(inc)) + ")")
+                    args += [f"%{t}%" for t in inc]
+                for t in (fl["excluir"] or []):
+                    where.append("COALESCE(descripcion,'') NOT ILIKE ?")
+                    args.append(f"%{t}%")
+                if fl["objeto"]:
+                    where.append("objeto ILIKE ?")
+                    args.append(f"{fl['objeto']}%")
     if objeto:
         where.append("objeto ILIKE ?")
         args.append(f"{objeto}%")

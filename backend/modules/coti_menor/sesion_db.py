@@ -32,18 +32,25 @@ def asegurar_tabla() -> None:
 class SesionRemota:
     """Lado API: misma interfaz que SesionNavegador, pero lee/escribe en la base."""
 
+    _cache: tuple = (0.0, {})
+
     def _fila(self) -> dict:
+        t, v = SesionRemota._cache
+        if time.time() - t < 3:
+            return v
         try:
             con = abrir_db()
             try:
                 r = con.execute(
                     'SELECT "authorization", expira_en, activa, error, orden, latido '
-                    "FROM seace_sesion WHERE id=1").fetchone()
-                return dict(r) if r else {}
+                    'FROM seace_sesion WHERE id=1').fetchone()
+                v = dict(r) if r else {}
             finally:
                 con.close()
         except Exception:
             return {}
+        SesionRemota._cache = (time.time(), v)
+        return v
 
     def obtener(self) -> dict:
         r = self._fila()

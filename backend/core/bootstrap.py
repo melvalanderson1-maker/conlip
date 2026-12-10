@@ -760,6 +760,18 @@ PASOS = [
             # ---------- Coti Menor: columnas que usa el listado ----------
             "ALTER TABLE contratos ADD COLUMN IF NOT EXISTS resultado TEXT",
             "CREATE INDEX IF NOT EXISTS ix_contratos_resultado ON contratos (resultado)",
+            """CREATE TABLE IF NOT EXISTS filtros_menor (
+                id SERIAL PRIMARY KEY,
+                empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+                usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+                nombre TEXT NOT NULL,
+                incluir TEXT[] NOT NULL DEFAULT '{}',
+                excluir TEXT[] NOT NULL DEFAULT '{}',
+                objeto TEXT NOT NULL DEFAULT '',
+                compartido INTEGER NOT NULL DEFAULT 1,
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            "CREATE INDEX IF NOT EXISTS ix_filtros_menor_empresa ON filtros_menor (empresa_id)",
         ]
 
 

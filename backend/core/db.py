@@ -46,7 +46,7 @@ def _fila_factory(cursor):
 
 
 _pool = ConnectionPool(
-    DATABASE_URL, min_size=2, max_size=30, timeout=10, open=True,
+    DATABASE_URL, min_size=2, max_size=int(os.getenv("DB_POOL_MAX", "30")), timeout=20, open=True,
     kwargs={"autocommit": True, "row_factory": _fila_factory},
 )
 

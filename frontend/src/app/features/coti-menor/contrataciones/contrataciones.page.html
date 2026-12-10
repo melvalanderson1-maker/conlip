@@ -488,6 +488,57 @@
           }
         </section>
 
+
+        @if (!auth.esSuperadmin()) {
+          <div class="plant">
+            <span class="plant-t">★ Mis plantillas</span>
+            <div class="plant-list">
+              @for (f of filtros(); track f.id) {
+                <span class="pl" [class.on]="filtroSel() === f.id">
+                  <button type="button" class="pl-b" (click)="setPlantilla(f.id)"
+                          [attr.title]="'Incluye: ' + (f.incluir.join(', ') || '—') + (f.excluir.length ? ' · Excluye: ' + f.excluir.join(', ') : '') + (f.objeto ? ' · Tipo: ' + f.objeto : '')">
+                    {{ f.nombre }}
+                  </button>
+                  @if (f.es_mio) {
+                    <button type="button" class="pl-x" (click)="borrarFiltro(f)" aria-label="Borrar plantilla">✕</button>
+                  }
+                </span>
+              } @empty {
+                <span class="plant-vacio">Aún no tienes plantillas. Crea una con tus palabras clave.</span>
+              }
+            </div>
+            <button type="button" class="pl-new" (click)="abrirFormFiltro()">{{ formFiltro() ? 'Cerrar' : '+ Nueva plantilla' }}</button>
+          </div>
+
+          @if (formFiltro()) {
+            <div class="pform">
+              <div class="pf-g">
+                <label>Nombre
+                  <input placeholder="Ej.: Limpieza" maxlength="60" [value]="nfNombre()" (input)="nfNombre.set($any($event.target).value)" />
+                </label>
+                <label>Tipo
+                  <select [value]="nfObjeto()" (change)="nfObjeto.set($any($event.target).value)">
+                    @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+                  </select>
+                </label>
+              </div>
+              <label>Palabras que debe contener (separadas por coma; basta una)
+                <input placeholder="detergente, lejía, escoba, marca X" [value]="nfIncluir()" (input)="nfIncluir.set($any($event.target).value)" />
+              </label>
+              <label>Palabras a excluir (opcional)
+                <input placeholder="servicio, mantenimiento" [value]="nfExcluir()" (input)="nfExcluir.set($any($event.target).value)" />
+              </label>
+              <div class="pf-a">
+                <label class="pf-c"><input type="checkbox" [checked]="nfCompartido()" (change)="nfCompartido.set($any($event.target).checked)" /> Compartir con mi empresa</label>
+                @if (nfError()) { <span class="pf-e">{{ nfError() }}</span> }
+                <button type="button" class="btn primary" [disabled]="nfGuardando() || nfNombre().trim().length < 2" (click)="guardarFiltro()">
+                  {{ nfGuardando() ? 'Guardando…' : 'Guardar y aplicar' }}
+                </button>
+              </div>
+            </div>
+          }
+        }
+
         @if (auth.puede('menor:cotizar')) {
           <section class="asig">
             <h3 class="p-sec">

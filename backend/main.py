@@ -26,6 +26,8 @@ from modules.coti_menor.router import router as coti_menor_router
 
 from modules.coti_menor.rnp import router as rnp_router
 
+from modules.coti_menor.filtros import router as filtros_router
+
 from modules.coti_menor.cotizar import router as cotizar_router
 
 from modules.coti_mayor.router import router as coti_mayor_router
@@ -173,6 +175,8 @@ app.include_router(doblefactor_router)
 app.include_router(usuarios_router)
 app.include_router(coti_menor_router)
 app.include_router(rnp_router)
+
+app.include_router(filtros_router)
 
 app.include_router(cotizar_router)
 

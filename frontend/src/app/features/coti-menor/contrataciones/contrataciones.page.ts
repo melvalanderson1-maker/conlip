@@ -22,6 +22,11 @@ interface Visor { nombre: string; url: string; tipo: TipoVisor; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
 interface Chip { label: string; value: string; }
 
+interface FiltroMenor {
+  id: number; nombre: string; incluir: string[]; excluir: string[];
+  objeto: string; compartido: number; autor: string; es_mio: boolean;
+}
+
 interface SyncEstado {
   estado: 'inactivo' | 'corriendo' | 'ok' | 'error';
   fase: string; mensaje: string; pct: number; encontradas: number; nuevas: number;
@@ -74,6 +79,16 @@ readonly auth: AuthService = inject(AuthService);
   readonly objeto = signal<string>('');
   readonly cotFiltro = signal<string>('');      // '' | 'borrador' | 'enviada'
   readonly soloMias = signal<boolean>(false);
+  readonly filtros = signal<FiltroMenor[]>([]);
+  readonly filtroSel = signal<number>(0);
+  readonly formFiltro = signal<boolean>(false);
+  readonly nfNombre = signal<string>('');
+  readonly nfIncluir = signal<string>('');
+  readonly nfExcluir = signal<string>('');
+  readonly nfObjeto = signal<string>('');
+  readonly nfCompartido = signal<boolean>(true);
+  readonly nfError = signal<string>('');
+  readonly nfGuardando = signal<boolean>(false);
   readonly resultado = signal<string>('');
   readonly resultados: { label: string; value: string }[] = [
     { label: 'Todos los resultados', value: '' },
@@ -127,6 +142,7 @@ readonly auth: AuthService = inject(AuthService);
     if (this.objeto()) f.push({ k: 'objeto', label: 'Tipo', valor: this.tipos.find(t => t.value === this.objeto())?.label ?? '' });
     if (this.cotFiltro()) f.push({ k: 'cot', label: 'Cotización', valor: this.cotFiltro() === 'borrador' ? 'Borradores' : 'Cotizadas' });
     if (this.cotFiltro() && this.soloMias()) f.push({ k: 'mias', label: 'Autor', valor: 'Solo mías' });
+    if (this.filtroSel()) f.push({ k: 'plantilla', label: 'Plantilla', valor: this.filtros().find(x => x.id === this.filtroSel())?.nombre ?? '' });
     return f;
   });
 
@@ -207,6 +223,7 @@ constructor() {
       });
 
     this.retomarSync();
+    this.cargarFiltros();
 
     // Estado de la sesión SEACE: al abrir y cada 30 s
     this.cargarSesion();
@@ -225,6 +242,7 @@ constructor() {
     if (this.objeto()) p['objeto'] = this.objeto();
     if (this.relevante()) p['relevante'] = true;
     if (this.resultado()) p['resultado'] = this.resultado();
+    if (this.filtroSel()) p['filtro_id'] = this.filtroSel();
     if (this.cotFiltro()) {
       p['cot'] = this.cotFiltro();
       if (this.soloMias()) p['mias'] = true;
@@ -269,6 +287,7 @@ recargar(resetPage = true): void {
       case 'objeto': this.objeto.set(''); break;
       case 'cot': this.cotFiltro.set(''); this.soloMias.set(false); break;
       case 'mias': this.soloMias.set(false); break;
+      case 'plantilla': this.filtroSel.set(0); break;
     }
     this.recargar();
   }
@@ -277,11 +296,72 @@ recargar(resetPage = true): void {
     this.estado.set('');
     this.resultado.set('');
     this.objeto.set('');
+    this.filtroSel.set(0);
     this.cotFiltro.set('');
     this.soloMias.set(false);
     this.recargar();
   }
 
+
+    // ---- Plantillas de filtro ----
+  cargarFiltros(): void {
+    if (this.auth.esSuperadmin()) return;
+    this.http.get<FiltroMenor[]>(`${API}/menor/filtros`).subscribe({
+      next: (l) => this.filtros.set(l),
+      error: () => undefined,
+    });
+  }
+
+  setPlantilla(id: number): void {
+    this.filtroSel.set(this.filtroSel() === id ? 0 : id);
+    this.recargar();
+  }
+
+  abrirFormFiltro(): void {
+    this.nfNombre.set(''); this.nfIncluir.set(''); this.nfExcluir.set('');
+    this.nfObjeto.set(''); this.nfCompartido.set(true); this.nfError.set('');
+    this.formFiltro.set(!this.formFiltro());
+  }
+
+  guardarFiltro(): void {
+    if (this.nfGuardando()) return;
+    const partir = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean);
+    this.nfGuardando.set(true);
+    this.nfError.set('');
+    this.http.post<{ id: number }>(`${API}/menor/filtros`, {
+      nombre: this.nfNombre().trim(),
+      incluir: partir(this.nfIncluir()),
+      excluir: partir(this.nfExcluir()),
+      objeto: this.nfObjeto(),
+      compartido: this.nfCompartido(),
+    }).subscribe({
+      next: (r) => {
+        this.nfGuardando.set(false);
+        this.formFiltro.set(false);
+        this.cargarFiltros();
+        this.filtroSel.set(r.id);
+        this.recargar();
+      },
+      error: (e: any) => {
+        this.nfGuardando.set(false);
+        const d = e?.error?.detail;
+        this.nfError.set(typeof d === 'string' ? d : 'Revisa el nombre y las palabras clave.');
+      },
+    });
+  }
+
+  borrarFiltro(f: FiltroMenor): void {
+    if (!confirm(`¿Borrar la plantilla "${f.nombre}"?`)) return;
+    this.http.delete(`${API}/menor/filtros/${f.id}`).subscribe({
+      next: () => {
+        if (this.filtroSel() === f.id) { this.filtroSel.set(0); this.recargar(); }
+        this.cargarFiltros();
+      },
+      error: () => this.error.set('No se pudo borrar la plantilla.'),
+    });
+  }
+
+  
   primerNombre(n: string | null | undefined): string {
     return (n ?? '').trim().split(/\s+/)[0] || '—';
   }
