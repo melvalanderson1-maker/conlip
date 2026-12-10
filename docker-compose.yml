@@ -24,6 +24,7 @@ x-entorno: &entorno
   FRONTEND_URL: ${FRONTEND_URL}
   SEACE_PROXY: ${SEACE_PROXY:-}
   SEACE_TERMINAL_IP: ${SEACE_TERMINAL_IP:-}
+  SEACE_CRED_KEY: ${SEACE_CRED_KEY}
 
 x-backend: &backend
   build:
