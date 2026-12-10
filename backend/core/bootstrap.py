@@ -757,6 +757,9 @@ PASOS = [
             "ALTER TABLE cotizaciones_seace ADD COLUMN IF NOT EXISTS enviada_por TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cotizaciones_seace ADD COLUMN IF NOT EXISTS enviada_en TIMESTAMPTZ",
             "CREATE INDEX IF NOT EXISTS ix_cotseace_estado ON cotizaciones_seace (empresa_id, estado)",
+            # ---------- Coti Menor: columnas que usa el listado ----------
+            "ALTER TABLE contratos ADD COLUMN IF NOT EXISTS resultado TEXT",
+            "CREATE INDEX IF NOT EXISTS ix_contratos_resultado ON contratos (resultado)",
         ]
 
 
