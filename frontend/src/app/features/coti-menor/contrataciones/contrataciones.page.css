@@ -705,3 +705,29 @@ b { font-weight: 700; }
 
 
 
+/* Editor de línea integrado en la tarjeta de filtros (ya no es modal) */
+.lineas .lm { width: 100%; max-height: none; margin-top: 12px; border: 1px solid #cdbefc; border-radius: 18px; box-shadow: none; }
+.lineas .lm-prev { position: static; }
+@media (max-width: 760px) { .lineas .lm { border-radius: 18px; } }
+
+
+
+/* ===== Varita IA y panel del asistente ===== */
+.f-row { display: flex; align-items: stretch; gap: 6px; }
+.f-row .file { flex: 1; min-width: 0; }
+.f-ia { display: grid; place-items: center; width: 40px; flex: none; border: 0; border-radius: 10px; background: linear-gradient(135deg, #673de6, #e0457b); color: #fff; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.f-ia:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -8px #673de6; }
+.ia-btn.on { background: #ebe4ff; color: #5025d1; }
+.visor.con-chat { width: min(1500px, 100%); }
+.v-split { flex: 1; min-height: 0; display: flex; }
+.v-split .v-body { flex: 1; min-width: 0; height: auto; position: relative; }
+.ia-pane { width: 430px; flex: none; min-height: 0; display: flex; border-left: 1px solid rgb(128 128 128 / .25); }
+.v-tabs { display: none; gap: 2px; padding: 3px; border-radius: 999px; background: rgb(128 128 128 / .15); }
+.v-tabs button { height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; }
+.v-tabs button.on { background: #673de6; color: #fff; }
+@media (max-width: 900px) {
+  .v-tabs { display: inline-flex; }
+  .ia-pane { width: 100%; border-left: 0; }
+  .v-split.m-chat .v-body { display: none; }
+  .v-split.m-doc .ia-pane { display: none; }
+}

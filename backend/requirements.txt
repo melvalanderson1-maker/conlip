@@ -14,3 +14,6 @@ pyotp
 segno
 httpx
 lxml
+httpx
+pypdf
+python-docx

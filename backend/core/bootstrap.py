@@ -772,7 +772,45 @@ PASOS = [
                 creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
             )""",
             "CREATE INDEX IF NOT EXISTS ix_filtros_menor_empresa ON filtros_menor (empresa_id)",
+            # ---------- IA: documentos leídos, plantillas y consumo ----------
+            """CREATE TABLE IF NOT EXISTS ia_documentos (
+                id_archivo BIGINT PRIMARY KEY,
+                id_contrato BIGINT,
+                nombre TEXT NOT NULL DEFAULT '',
+                paginas INTEGER NOT NULL DEFAULT 0,
+                texto TEXT NOT NULL DEFAULT '',
+                estado TEXT NOT NULL DEFAULT 'ok',
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            """CREATE TABLE IF NOT EXISTS ia_plantillas (
+                id SERIAL PRIMARY KEY,
+                empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+                usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+                titulo TEXT NOT NULL,
+                instrucciones TEXT NOT NULL,
+                compartida INTEGER NOT NULL DEFAULT 1,
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            "CREATE INDEX IF NOT EXISTS ix_ia_plantillas_empresa ON ia_plantillas (empresa_id)",
+            """CREATE TABLE IF NOT EXISTS ia_uso (
+                id BIGSERIAL PRIMARY KEY,
+                usuario_id INTEGER,
+                empresa_id INTEGER,
+                id_contrato BIGINT,
+                tokens_in INTEGER NOT NULL DEFAULT 0,
+                tokens_out INTEGER NOT NULL DEFAULT 0,
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            "CREATE INDEX IF NOT EXISTS ix_ia_uso_empresa ON ia_uso (empresa_id, creado_en DESC)",
         ]
+
+
+# Pasos que NO deben tumbar el arranque si fallan (p. ej. falta de permisos)
+OPCIONALES = [
+    "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    "CREATE INDEX IF NOT EXISTS ix_contratos_desc_norm ON contratos USING gin "
+    "(translate(lower(COALESCE(descripcion,'')),'áéíóúü','aeiouu') gin_trgm_ops)",
+]
 
 
 def iniciar_auth() -> None:
@@ -782,6 +820,11 @@ def iniciar_auth() -> None:
     try:
         for sql in PASOS:
             con.execute(sql)
+        for sql in OPCIONALES:
+            try:
+                con.execute(sql)
+            except Exception as e:
+                logger.warning("Paso opcional omitido (%s): %s", sql[:60], e)
         n = con.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
         if n == 0:
             u, c = os.getenv("ADMIN_USUARIO", ""), os.getenv("ADMIN_CLAVE", "")

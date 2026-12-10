@@ -486,11 +486,14 @@
           } @else {
             <ul class="files">
               @for (a of d.archivos; track $index) {
-                <li>
+                <li class="f-row">
                   <button class="file" (click)="abrirArchivo(a)">
                     <span class="f-ico"><app-icon name="file" [size]="16" /></span>
                     <span class="f-name">{{ archivoNombre(a) }}</span>
                     <app-icon name="eye" [size]="15" />
+                  </button>
+                  <button type="button" class="f-ia" (click)="abrirArchivoIA(a)" title="Preguntarle a la IA sobre este documento" aria-label="Abrir con asistente IA">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
                   </button>
                 </li>
               }
@@ -531,6 +534,104 @@
                 <button type="button" class="ln-auto" (click)="abrirLinea(undefined, true)">✨ Crear desde mi historial</button>
               </div>
             }
+
+
+            @if (modalLinea()) {
+                <div class="lm" role="region" aria-label="Línea de negocio">
+                  <header class="lm-h">
+                    <div>
+                      <h3>{{ editId() ? 'Editar línea de negocio' : 'Nueva línea de negocio' }}</h3>
+                      <p>Define qué oportunidades quieres ver. El resultado se actualiza mientras escribes.</p>
+                    </div>
+                    <button type="button" class="lm-x" (click)="cerrarLinea()" aria-label="Cerrar (Esc)">✕</button>
+                  </header>
+
+                  <div class="lm-body">
+                    <div class="lm-form">
+                      <div class="lm-row">
+                        <label class="lm-f">Nombre de la línea
+                          <input placeholder="Ej.: Helados, Limpieza, Ferretería" maxlength="60" [value]="nfNombre()" (input)="nfNombre.set($any($event.target).value)" />
+                        </label>
+                        <label class="lm-f">Tipo
+                          <select [value]="nfObjeto()" (change)="setObjetoLinea($any($event.target).value)">
+                            @for (t of tipos; track t.value) { <option [value]="t.value" [selected]="nfObjeto() === t.value">{{ t.label }}</option> }
+                          </select>
+                        </label>
+                      </div>
+
+                      <div class="lm-f">
+                        <span>Palabras clave <small>(basta que el contrato tenga una)</small></span>
+                        <div class="chipbox">
+                          @for (t of nfInc(); track t; let i = $index) {
+                            <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('inc', i)" aria-label="Quitar">✕</button></span>
+                          }
+                          <input #ii placeholder="Escribe y pulsa Enter o coma…" (keydown)="teclaTermino($event, 'inc')" (blur)="agregarTermino('inc', ii.value); ii.value = ''" />
+                        </div>
+                      </div>
+
+                      <div class="sug">
+                        <span class="sug-t">✨ Sugerencias según tu historial
+                          @if (sugFuentes(); as f) { <small>({{ f.cotizaciones }} cotizaciones · {{ f.adjudicaciones }} adjudicaciones analizadas)</small> }
+                        </span>
+                        @if (sugCargando()) {
+                          <span class="sug-v">Analizando tu historial…</span>
+                        } @else if (sugDisponibles().length) {
+                          <div class="sug-l">
+                            @for (s of sugDisponibles(); track s) {
+                              <button type="button" class="sug-b" (click)="agregarTermino('inc', s)">+ {{ s }}</button>
+                            }
+                          </div>
+                        } @else {
+                          <span class="sug-v">Aún no hay historial suficiente. Sincroniza o cotiza y aquí aparecerán sugerencias.</span>
+                        }
+                      </div>
+
+                      <div class="lm-f">
+                        <span>Palabras a excluir <small>(opcional)</small></span>
+                        <div class="chipbox exc">
+                          @for (t of nfExc(); track t; let i = $index) {
+                            <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('exc', i)" aria-label="Quitar">✕</button></span>
+                          }
+                          <input #ie placeholder="Ej.: mantenimiento, alquiler" (keydown)="teclaTermino($event, 'exc')" (blur)="agregarTermino('exc', ie.value); ie.value = ''" />
+                        </div>
+                      </div>
+
+                      <label class="lm-c"><input type="checkbox" [checked]="nfCompartido()" (change)="nfCompartido.set($any($event.target).checked)" /> Compartir esta línea con mi empresa</label>
+                    </div>
+
+                    <aside class="lm-prev" aria-live="polite">
+                      <span class="pv-t">Vista previa</span>
+                      @if (!nfInc().length && !nfObjeto()) {
+                        <p class="pv-v">Agrega una palabra clave para ver cuántos contratos coinciden.</p>
+                      } @else if (previa(); as p) {
+                        <div class="pv-n" [class.carga]="previaCargando()">
+                          <b>{{ p.vigentes }}</b><span>vigentes ahora</span>
+                        </div>
+                        <small class="pv-h">{{ p.total.toLocaleString('es-PE') }} en todo el histórico</small>
+                        @if (p.ejemplos.length) {
+                          <ul class="pv-e">
+                            @for (e of p.ejemplos; track $index) { <li>{{ e }}</li> }
+                          </ul>
+                        } @else {
+                          <p class="pv-v">Ningún contrato vigente coincide. Prueba con palabras más generales.</p>
+                        }
+                      } @else {
+                        <p class="pv-v">Calculando…</p>
+                      }
+                    </aside>
+                  </div>
+
+                  <footer class="lm-f2">
+                    @if (nfError()) { <span class="pf-e">{{ nfError() }}</span> }
+                    <button type="button" class="lm-cancel" (click)="cerrarLinea()">Cancelar</button>
+                    <button type="button" class="btn primary" [disabled]="nfGuardando() || nfNombre().trim().length < 2 || (!nfInc().length && !nfObjeto())" (click)="guardarLinea()">
+                      {{ nfGuardando() ? 'Guardando…' : (editId() ? 'Guardar cambios' : 'Guardar y aplicar') }}
+                    </button>
+                    </footer>
+                  </div>
+              }
+
+
           </section>
         }
 
@@ -678,40 +779,58 @@
 <!-- ===== Modal de documento (encima del drawer) ===== -->
 @if (visor(); as v) {
   <div class="visor-bg" (click)="cerrarVisor()">
-    <div class="visor" role="dialog" aria-modal="true" [attr.aria-label]="v.nombre" (click)="$event.stopPropagation()">
+    <div class="visor" [class.con-chat]="chatAbierto()" role="dialog" aria-modal="true" [attr.aria-label]="v.nombre" (click)="$event.stopPropagation()">
       <header class="v-head">
         <span class="f-ico"><app-icon name="file" [size]="16" /></span>
         <h4 [title]="v.nombre">{{ v.nombre }}</h4>
+        @if (chatAbierto()) {
+          <div class="v-tabs" role="tablist">
+            <button type="button" [class.on]="vistaMovil() === 'doc'" (click)="vistaMovil.set('doc')">Documento</button>
+            <button type="button" [class.on]="vistaMovil() === 'chat'" (click)="vistaMovil.set('chat')">Asistente</button>
+          </div>
+        }
+        @if (v.id) {
+          <button type="button" class="icon-btn ia-btn" [class.on]="chatAbierto()" (click)="toggleChat()" title="Asistente IA" aria-label="Asistente IA">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
+          </button>
+        }
         <a class="icon-btn" [href]="v.url" target="_blank" rel="noopener" aria-label="Abrir en pestaña nueva"><app-icon name="external" [size]="16" /></a>
         <button class="icon-btn" aria-label="Cerrar (Esc)" (click)="cerrarVisor()"><app-icon name="x" [size]="18" /></button>
       </header>
 
-      <div class="v-body">
-        @if (visorCargando()) {
-          <div class="v-loader" role="status" aria-live="polite">
-            <span class="ring"></span>
-            <b>Abriendo documento…</b>
-            <small class="ld-name">{{ v.nombre }}</small>
-            <span class="bar"><i></i></span>
-          </div>
-        }
+      <div class="v-split" [class.m-chat]="chatAbierto() && vistaMovil() === 'chat'" [class.m-doc]="chatAbierto() && vistaMovil() === 'doc'">
+        <div class="v-body">
+          @if (visorCargando()) {
+            <div class="v-loader" role="status" aria-live="polite">
+              <span class="ring"></span>
+              <b>Abriendo documento…</b>
+              <small class="ld-name">{{ v.nombre }}</small>
+              <span class="bar"><i></i></span>
+            </div>
+          }
 
-        @if (v.tipo === 'pdf' && visorUrl(); as u) {
-          <iframe [src]="u" [title]="v.nombre" (load)="finCargaVisor()"></iframe>
-        } @else if (v.tipo === 'imagen') {
-          <img [src]="v.url" [alt]="v.nombre" (load)="finCargaVisor()" (error)="finCargaVisor()" />
-        } @else {
-          <div class="v-fallback">
-            <app-icon name="file" [size]="40" />
-            <p>Este tipo de archivo no tiene vista previa.</p>
-            <a class="btn primary" [href]="v.url" [attr.download]="v.nombre"><app-icon name="download" [size]="16" /> Descargar</a>
-          </div>
+          @if (v.tipo === 'pdf' && visorUrl(); as u) {
+            <iframe [src]="u" [title]="v.nombre" (load)="finCargaVisor()"></iframe>
+          } @else if (v.tipo === 'imagen') {
+            <img [src]="v.url" [alt]="v.nombre" (load)="finCargaVisor()" (error)="finCargaVisor()" />
+          } @else {
+            <div class="v-fallback">
+              <app-icon name="file" [size]="40" />
+              <p>Este tipo de archivo no tiene vista previa.</p>
+              <a class="btn primary" [href]="v.url" [attr.download]="v.nombre"><app-icon name="download" [size]="16" /> Descargar</a>
+            </div>
+          }
+        </div>
+
+        @if (chatAbierto() && chatCtx(); as cx) {
+          <aside class="ia-pane">
+            <app-ia-chat [idContrato]="cx.idContrato" [idArchivo]="cx.idArchivo" [nombre]="cx.nombre" (pagina)="irPagina($event)" />
+          </aside>
         }
       </div>
     </div>
   </div>
 }
-
 
 @if (cotizando(); as cz) {
   <app-cotizar-modal [contrato]="cz" (cerrar)="cerrarCotizar()"/>
@@ -731,99 +850,3 @@
 
 
 
-@if (modalLinea()) {
-  <div class="lm-bg" (click)="cerrarLinea()">
-    <div class="lm" role="dialog" aria-modal="true" aria-label="Línea de negocio" (click)="$event.stopPropagation()">
-      <header class="lm-h">
-        <div>
-          <h3>{{ editId() ? 'Editar línea de negocio' : 'Nueva línea de negocio' }}</h3>
-          <p>Define qué oportunidades quieres ver. El resultado se actualiza mientras escribes.</p>
-        </div>
-        <button type="button" class="lm-x" (click)="cerrarLinea()" aria-label="Cerrar (Esc)">✕</button>
-      </header>
-
-      <div class="lm-body">
-        <div class="lm-form">
-          <div class="lm-row">
-            <label class="lm-f">Nombre de la línea
-              <input placeholder="Ej.: Helados, Limpieza, Ferretería" maxlength="60" [value]="nfNombre()" (input)="nfNombre.set($any($event.target).value)" />
-            </label>
-            <label class="lm-f">Tipo
-              <select [value]="nfObjeto()" (change)="setObjetoLinea($any($event.target).value)">
-                @for (t of tipos; track t.value) { <option [value]="t.value" [selected]="nfObjeto() === t.value">{{ t.label }}</option> }
-              </select>
-            </label>
-          </div>
-
-          <div class="lm-f">
-            <span>Palabras clave <small>(basta que el contrato tenga una)</small></span>
-            <div class="chipbox">
-              @for (t of nfInc(); track t; let i = $index) {
-                <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('inc', i)" aria-label="Quitar">✕</button></span>
-              }
-              <input #ii placeholder="Escribe y pulsa Enter o coma…" (keydown)="teclaTermino($event, 'inc')" (blur)="agregarTermino('inc', ii.value); ii.value = ''" />
-            </div>
-          </div>
-
-          <div class="sug">
-            <span class="sug-t">✨ Sugerencias según tu historial
-              @if (sugFuentes(); as f) { <small>({{ f.cotizaciones }} cotizaciones · {{ f.adjudicaciones }} adjudicaciones analizadas)</small> }
-            </span>
-            @if (sugCargando()) {
-              <span class="sug-v">Analizando tu historial…</span>
-            } @else if (sugDisponibles().length) {
-              <div class="sug-l">
-                @for (s of sugDisponibles(); track s) {
-                  <button type="button" class="sug-b" (click)="agregarTermino('inc', s)">+ {{ s }}</button>
-                }
-              </div>
-            } @else {
-              <span class="sug-v">Aún no hay historial suficiente. Sincroniza o cotiza y aquí aparecerán sugerencias.</span>
-            }
-          </div>
-
-          <div class="lm-f">
-            <span>Palabras a excluir <small>(opcional)</small></span>
-            <div class="chipbox exc">
-              @for (t of nfExc(); track t; let i = $index) {
-                <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('exc', i)" aria-label="Quitar">✕</button></span>
-              }
-              <input #ie placeholder="Ej.: mantenimiento, alquiler" (keydown)="teclaTermino($event, 'exc')" (blur)="agregarTermino('exc', ie.value); ie.value = ''" />
-            </div>
-          </div>
-
-          <label class="lm-c"><input type="checkbox" [checked]="nfCompartido()" (change)="nfCompartido.set($any($event.target).checked)" /> Compartir esta línea con mi empresa</label>
-        </div>
-
-        <aside class="lm-prev" aria-live="polite">
-          <span class="pv-t">Vista previa</span>
-          @if (!nfInc().length && !nfObjeto()) {
-            <p class="pv-v">Agrega una palabra clave para ver cuántos contratos coinciden.</p>
-          } @else if (previa(); as p) {
-            <div class="pv-n" [class.carga]="previaCargando()">
-              <b>{{ p.vigentes }}</b><span>vigentes ahora</span>
-            </div>
-            <small class="pv-h">{{ p.total.toLocaleString('es-PE') }} en todo el histórico</small>
-            @if (p.ejemplos.length) {
-              <ul class="pv-e">
-                @for (e of p.ejemplos; track $index) { <li>{{ e }}</li> }
-              </ul>
-            } @else {
-              <p class="pv-v">Ningún contrato vigente coincide. Prueba con palabras más generales.</p>
-            }
-          } @else {
-            <p class="pv-v">Calculando…</p>
-          }
-        </aside>
-      </div>
-
-      <footer class="lm-f2">
-        @if (nfError()) { <span class="pf-e">{{ nfError() }}</span> }
-        <button type="button" class="lm-cancel" (click)="cerrarLinea()">Cancelar</button>
-        <button type="button" class="btn primary" [disabled]="nfGuardando() || nfNombre().trim().length < 2 || (!nfInc().length && !nfObjeto())" (click)="guardarLinea()">
-          {{ nfGuardando() ? 'Guardando…' : (editId() ? 'Guardar cambios' : 'Guardar y aplicar') }}
-        </button>
-      </footer>
-    </div>
-  </div>
-}

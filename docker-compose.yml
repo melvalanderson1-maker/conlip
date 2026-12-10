@@ -28,6 +28,7 @@ x-entorno: &entorno
 
 x-backend: &backend
   build:
+
     context: ./backend
     args:
       INSTALAR_NAVEGADOR: "1"

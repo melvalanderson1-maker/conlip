@@ -8,6 +8,8 @@ import { IconComponent } from '../../../shared/icon.component';
 
 import { MenorToastComponent } from './menor-toast.component';
 
+import { IaChatComponent } from '../../../shared/ia-chat/ia-chat.component';
+
 import { CotizarModalComponent } from '../cotizar/cotizar-modal.component';
 
 import { ActivatedRoute } from '@angular/router';
@@ -18,7 +20,7 @@ import {
 } from '../asignaciones/asignaciones.service';
 
 type TipoVisor = 'pdf' | 'imagen' | 'otro';
-interface Visor { nombre: string; url: string; tipo: TipoVisor; }
+interface Visor { nombre: string; url: string; tipo: TipoVisor; id?: string | number; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
 interface Chip { label: string; value: string; }
 
@@ -42,6 +44,7 @@ const PAGE_SIZE = 24;
   imports: [
     IconComponent,
     MenorToastComponent,
+    IaChatComponent,
     CotizarModalComponent
   ],
   templateUrl: './contrataciones.page.html',
@@ -171,9 +174,20 @@ readonly auth: AuthService = inject(AuthService);
     ];
   });
 
+  /** Estado del asistente IA dentro del visor */
+  readonly chatAbierto = signal<boolean>(false);
+  readonly vistaMovil = signal<'doc' | 'chat'>('doc');
+  readonly visorPagina = signal<string>('');
+  readonly chatCtx = computed<{ idContrato: number; idArchivo: number; nombre: string } | null>(() => {
+    const v = this.visor(); const s = this.sel();
+    return v?.id && s ? { idContrato: s.id_contrato, idArchivo: Number(v.id), nombre: v.nombre } : null;
+  });
+
   readonly visorUrl = computed<SafeResourceUrl | null>(() => {
     const v = this.visor();
-    return v && v.tipo === 'pdf' ? this.sanitizer.bypassSecurityTrustResourceUrl(v.url) : null;
+    if (!v || v.tipo !== 'pdf') return null;
+    const frag = this.visorPagina();
+    return this.sanitizer.bypassSecurityTrustResourceUrl(frag ? `${v.url}#${frag}` : v.url);
   });
 
   // Cada llamada cancela la anterior (evita que resultados viejos pisen a los nuevos)
@@ -590,9 +604,35 @@ abrirArchivo(a: any): void {
   }
   this.visorT0 = Date.now();
   this.visorCargando.set(true);
-  this.visor.set({ nombre, url, tipo });
+  this.visor.set({ nombre, url, tipo, id: this.archivoId(a) });
+  this.chatAbierto.set(false);
+  this.visorPagina.set('');
 }
 
+
+  /** Varita mágica: abre el documento con el asistente al costado */
+  abrirArchivoIA(a: any): void {
+    const nombre = this.archivoNombre(a);
+    const tipo = this.tipoArchivo(nombre);
+    this.visorT0 = Date.now();
+    this.visorCargando.set(tipo !== 'otro');
+    this.visorPagina.set('');
+    this.visor.set({ nombre, url: this.archivoUrl(a), tipo, id: this.archivoId(a) });
+    this.chatAbierto.set(true);
+    this.vistaMovil.set(this.esMovil() ? 'chat' : 'doc');
+  }
+
+  toggleChat(): void {
+    const on = !this.chatAbierto();
+    this.chatAbierto.set(on);
+    if (on) this.vistaMovil.set(this.esMovil() ? 'chat' : 'doc');
+  }
+
+  /** Clic en una cita [Pág. N] del asistente */
+  irPagina(n: number): void {
+    this.visorPagina.set(`page=${n}&k=${Date.now() % 100000}`);
+    this.vistaMovil.set('doc');
+  }
 
   /** Oculta el loader del visor, pero nunca antes de 0,7 s para que se alcance a ver */
   finCargaVisor(): void {
@@ -603,6 +643,8 @@ abrirArchivo(a: any): void {
   cerrarVisor(): void {
     this.visorCargando.set(false);
     this.visor.set(null);
+    this.chatAbierto.set(false);
+    this.visorPagina.set('');
   }
 
     // ---- Sesión SEACE (usa las credenciales del .env del backend) ----
