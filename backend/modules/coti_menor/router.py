@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from core.db import abrir_db
 from core.seguridad import requiere_permiso, solo_superadmin
 from modules.coti_menor import seace_cliente as sc
+from modules.coti_menor.filtros import cargar_filtros, condicion, etiquetar
 from modules.coti_menor.instancia import cliente, cliente_visor
 from modules.coti_menor.sesion_db import sesion
 import threading
@@ -88,25 +89,12 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
         else:
             c0 = abrir_db()
             try:
-                fl = c0.execute(
-                    "SELECT incluir, excluir, objeto FROM filtros_menor "
-                    "WHERE id=? AND empresa_id=? AND (compartido=1 OR usuario_id=?)",
-                    (filtro_id, eid, yo["id"])).fetchone()
+                fls = cargar_filtros(c0, yo, None if filtro_id == -1 else filtro_id)
             finally:
                 c0.close()
-            if not fl:
-                where.append("1=0")
-            else:
-                inc = [t for t in (fl["incluir"] or []) if t.strip()]
-                if inc:
-                    where.append("(" + " OR ".join(["descripcion ILIKE ?"] * len(inc)) + ")")
-                    args += [f"%{t}%" for t in inc]
-                for t in (fl["excluir"] or []):
-                    where.append("COALESCE(descripcion,'') NOT ILIKE ?")
-                    args.append(f"%{t}%")
-                if fl["objeto"]:
-                    where.append("objeto ILIKE ?")
-                    args.append(f"{fl['objeto']}%")
+            sql_f, args_f = condicion(fls)      # -1 = todas mis líneas (se unen con OR)
+            where.append(sql_f)
+            args += args_f
     if objeto:
         where.append("objeto ILIKE ?")
         args.append(f"{objeto}%")
@@ -151,11 +139,13 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
                    ORDER BY a.creado_en""", (eid, ids)).fetchall():
                 asig.setdefault(x["id_contrato"], []).append(
                     {"para_id": x["para_id"], "para_nombre": x["para_nombre"], "estado": x["estado"]})
+        etiq = etiquetar(yo, [dict(r) for r in rows]) if eid else {}
         return {"total": total, "page": page, "page_size": page_size,
                 "items": [{**{k: v for k, v in dict(r).items() if k != "archivos_json"},
                            "n_archivos": (len(json.loads(r["archivos_json"])) if r["archivos_json"] else None),
                            "cot": info.get(r["id_contrato"]),
-                           "asig": asig.get(r["id_contrato"], [])}
+                           "asig": asig.get(r["id_contrato"], []),
+                           "lineas": etiq.get(r["id_contrato"], [])}
                           for r in rows]}
     finally:
         con.close()

@@ -24,8 +24,10 @@ interface Chip { label: string; value: string; }
 
 interface FiltroMenor {
   id: number; nombre: string; incluir: string[]; excluir: string[];
-  objeto: string; compartido: number; autor: string; es_mio: boolean;
+  objeto: string; compartido: number; autor: string; es_mio: boolean; conteo: number;
 }
+interface Previa { vigentes: number; total: number; ejemplos: string[]; }
+interface Fuentes { cotizaciones: number; adjudicaciones: number; }
 
 interface SyncEstado {
   estado: 'inactivo' | 'corriendo' | 'ok' | 'error';
@@ -80,15 +82,23 @@ readonly auth: AuthService = inject(AuthService);
   readonly cotFiltro = signal<string>('');      // '' | 'borrador' | 'enviada'
   readonly soloMias = signal<boolean>(false);
   readonly filtros = signal<FiltroMenor[]>([]);
-  readonly filtroSel = signal<number>(0);
-  readonly formFiltro = signal<boolean>(false);
+  readonly filtroSel = signal<number>(0);        // 0 = ninguna · -1 = todas mis líneas · id = una
+  readonly modalLinea = signal<boolean>(false);
+  readonly editId = signal<number>(0);
   readonly nfNombre = signal<string>('');
-  readonly nfIncluir = signal<string>('');
-  readonly nfExcluir = signal<string>('');
+  readonly nfInc = signal<string[]>([]);
+  readonly nfExc = signal<string[]>([]);
   readonly nfObjeto = signal<string>('');
   readonly nfCompartido = signal<boolean>(true);
   readonly nfError = signal<string>('');
   readonly nfGuardando = signal<boolean>(false);
+  readonly previa = signal<Previa | null>(null);
+  readonly previaCargando = signal<boolean>(false);
+  readonly sugeridos = signal<string[]>([]);
+  readonly sugFuentes = signal<Fuentes | null>(null);
+  readonly sugCargando = signal<boolean>(false);
+  readonly sugDisponibles = computed<string[]>(() => this.sugeridos().filter(s => !this.nfInc().includes(s)));
+  private previaTimer: ReturnType<typeof setTimeout> | null = null;
   readonly resultado = signal<string>('');
   readonly resultados: { label: string; value: string }[] = [
     { label: 'Todos los resultados', value: '' },
@@ -142,7 +152,7 @@ readonly auth: AuthService = inject(AuthService);
     if (this.objeto()) f.push({ k: 'objeto', label: 'Tipo', valor: this.tipos.find(t => t.value === this.objeto())?.label ?? '' });
     if (this.cotFiltro()) f.push({ k: 'cot', label: 'Cotización', valor: this.cotFiltro() === 'borrador' ? 'Borradores' : 'Cotizadas' });
     if (this.cotFiltro() && this.soloMias()) f.push({ k: 'mias', label: 'Autor', valor: 'Solo mías' });
-    if (this.filtroSel()) f.push({ k: 'plantilla', label: 'Plantilla', valor: this.filtros().find(x => x.id === this.filtroSel())?.nombre ?? '' });
+    if (this.filtroSel()) f.push({ k: 'plantilla', label: 'Línea', valor: this.filtroSel() === -1 ? 'Todas mis líneas' : (this.filtros().find(x => x.id === this.filtroSel())?.nombre ?? '') });
     return f;
   });
 
@@ -303,7 +313,7 @@ recargar(resetPage = true): void {
   }
 
 
-    // ---- Plantillas de filtro ----
+  // ---- Líneas de negocio ----
   cargarFiltros(): void {
     if (this.auth.esSuperadmin()) return;
     this.http.get<FiltroMenor[]>(`${API}/menor/filtros`).subscribe({
@@ -317,27 +327,95 @@ recargar(resetPage = true): void {
     this.recargar();
   }
 
-  abrirFormFiltro(): void {
-    this.nfNombre.set(''); this.nfIncluir.set(''); this.nfExcluir.set('');
-    this.nfObjeto.set(''); this.nfCompartido.set(true); this.nfError.set('');
-    this.formFiltro.set(!this.formFiltro());
+  abrirLinea(f?: FiltroMenor, desdeHistorial = false): void {
+    this.editId.set(f?.id ?? 0);
+    this.nfNombre.set(f?.nombre ?? (desdeHistorial ? 'Mi rubro' : ''));
+    this.nfInc.set(f ? [...f.incluir] : []);
+    this.nfExc.set(f ? [...f.excluir] : []);
+    this.nfObjeto.set(f?.objeto ?? '');
+    this.nfCompartido.set(f ? f.compartido === 1 : true);
+    this.nfError.set('');
+    this.previa.set(null);
+    this.modalLinea.set(true);
+    this.cargarSugeridos(desdeHistorial);
+    this.pedirPrevia();
   }
 
-  guardarFiltro(): void {
+  cerrarLinea(): void { this.modalLinea.set(false); }
+
+  private cargarSugeridos(autoLlenar: boolean): void {
+    this.sugCargando.set(true);
+    this.http.get<{ terminos: string[]; fuentes: Fuentes }>(`${API}/menor/filtros/sugerir`).subscribe({
+      next: (r) => {
+        this.sugeridos.set(r.terminos);
+        this.sugFuentes.set(r.fuentes);
+        this.sugCargando.set(false);
+        if (autoLlenar && !this.nfInc().length) { this.nfInc.set(r.terminos.slice(0, 6)); this.pedirPrevia(); }
+      },
+      error: () => { this.sugCargando.set(false); },
+    });
+  }
+
+  agregarTermino(lista: 'inc' | 'exc', raw: string): void {
+    const nuevos = raw.split(',').map(x => x.trim()).filter(x => x.length >= 2);
+    if (!nuevos.length) return;
+    const sig = lista === 'inc' ? this.nfInc : this.nfExc;
+    const vistos = new Set(sig().map(x => x.toLowerCase()));
+    const add = nuevos.filter(x => !vistos.has(x.toLowerCase()));
+    sig.set([...sig(), ...add].slice(0, 30));
+    this.pedirPrevia();
+  }
+
+  teclaTermino(ev: KeyboardEvent, lista: 'inc' | 'exc'): void {
+    const el = ev.target as HTMLInputElement;
+    if (ev.key === 'Enter' || ev.key === ',') {
+      ev.preventDefault();
+      this.agregarTermino(lista, el.value);
+      el.value = '';
+    } else if (ev.key === 'Backspace' && !el.value) {
+      this.quitarTermino(lista, (lista === 'inc' ? this.nfInc() : this.nfExc()).length - 1);
+    }
+  }
+
+  quitarTermino(lista: 'inc' | 'exc', i: number): void {
+    const sig = lista === 'inc' ? this.nfInc : this.nfExc;
+    sig.set(sig().filter((_, k) => k !== i));
+    this.pedirPrevia();
+  }
+
+  setObjetoLinea(v: string): void { this.nfObjeto.set(v); this.pedirPrevia(); }
+
+  /** Vista previa en vivo, con 350 ms de espera para no saturar al servidor */
+  pedirPrevia(): void {
+    if (this.previaTimer) clearTimeout(this.previaTimer);
+    if (!this.nfInc().length && !this.nfObjeto()) { this.previa.set(null); this.previaCargando.set(false); return; }
+    this.previaCargando.set(true);
+    this.previaTimer = setTimeout(() => {
+      this.http.post<Previa>(`${API}/menor/filtros/previa`, {
+        incluir: this.nfInc(), excluir: this.nfExc(), objeto: this.nfObjeto(),
+      }).subscribe({
+        next: (p) => { this.previa.set(p); this.previaCargando.set(false); },
+        error: () => this.previaCargando.set(false),
+      });
+    }, 350);
+  }
+
+  guardarLinea(): void {
     if (this.nfGuardando()) return;
-    const partir = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean);
     this.nfGuardando.set(true);
     this.nfError.set('');
-    this.http.post<{ id: number }>(`${API}/menor/filtros`, {
-      nombre: this.nfNombre().trim(),
-      incluir: partir(this.nfIncluir()),
-      excluir: partir(this.nfExcluir()),
-      objeto: this.nfObjeto(),
-      compartido: this.nfCompartido(),
-    }).subscribe({
+    const body = {
+      nombre: this.nfNombre().trim(), incluir: this.nfInc(), excluir: this.nfExc(),
+      objeto: this.nfObjeto(), compartido: this.nfCompartido(),
+    };
+    const id = this.editId();
+    const req = id
+      ? this.http.put<{ id: number }>(`${API}/menor/filtros/${id}`, body)
+      : this.http.post<{ id: number }>(`${API}/menor/filtros`, body);
+    req.subscribe({
       next: (r) => {
         this.nfGuardando.set(false);
-        this.formFiltro.set(false);
+        this.modalLinea.set(false);
         this.cargarFiltros();
         this.filtroSel.set(r.id);
         this.recargar();
@@ -351,17 +429,17 @@ recargar(resetPage = true): void {
   }
 
   borrarFiltro(f: FiltroMenor): void {
-    if (!confirm(`¿Borrar la plantilla "${f.nombre}"?`)) return;
+    if (!confirm(`¿Borrar la línea "${f.nombre}"?`)) return;
     this.http.delete(`${API}/menor/filtros/${f.id}`).subscribe({
       next: () => {
         if (this.filtroSel() === f.id) { this.filtroSel.set(0); this.recargar(); }
         this.cargarFiltros();
       },
-      error: () => this.error.set('No se pudo borrar la plantilla.'),
+      error: () => this.error.set('No se pudo borrar la línea.'),
     });
   }
 
-  
+
   primerNombre(n: string | null | undefined): string {
     return (n ?? '').trim().split(/\s+/)[0] || '—';
   }
@@ -553,7 +631,8 @@ abrirArchivo(a: any): void {
 
   // Escape: primero cierra el modal del documento, luego el drawer
   onEscape(): void {
-    if (this.visor()) this.cerrarVisor();
+    if (this.modalLinea()) this.cerrarLinea();
+    else if (this.visor()) this.cerrarVisor();
     else if (this.sel()) this.cerrar();
   }
 

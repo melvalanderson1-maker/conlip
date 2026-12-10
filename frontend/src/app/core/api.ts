@@ -30,6 +30,7 @@ export interface CotInfo {
 export interface Contrato {
   cot?: CotInfo | null;
   asig?: AsigCard[] | null;
+  lineas?: { id: number; nombre: string }[] | null;
   id_contrato: number;
   codigo: string;
   anio: number;
