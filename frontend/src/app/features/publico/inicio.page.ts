@@ -10,9 +10,15 @@ import { CarritoService, ModoPlan } from '../../core/carrito.service';
 import { BeneficioPub, CatalogoPub, PlanPub, PublicoService, ServicioPub } from './publico.service';
 import { CursosPublicosComponent } from './cursos-publicos.component';
 import { AnunciosBarraComponent } from '../anuncios/anuncios-barra.component';
+import { WhatsappFlotanteComponent } from './whatsapp-flotante.component';
 
-interface Linea { concepto: string; label: string; monto: number; nota: string; }
 interface Paquete { id: string; nombre: string; desc: string; icono: string; planes: PlanPub[]; servicios: ServicioPub[]; }
+interface PrecioCard { monto: number; unidad: string; equiv: string; }
+type Tipo = 'persona' | 'empresa';
+type Periodo = 'mensual' | 'anual';
+/** Selección propia de cada paquete: solo plan y modalidad. Tipo y periodo son del pedido entero. */
+interface EstadoPaq { plan: PlanPub['id'] | ''; modo: ModoPlan | ''; }
+const ESTADO_INICIAL: EstadoPaq = { plan: '', modo: '' };
 
 const NOMBRE_MODULO: Record<string, string> = {
   perucompras: 'Perú Compras', mayor: 'Contratos Mayores', menor: 'Contratos Menores',
@@ -22,6 +28,33 @@ const BASE = [
   { id: 'mayor', nombre: 'Contratos Mayores', desc: 'Búsqueda y cotización de contrataciones en SEACE', icono: 'civic' },
   { id: 'perucompras', nombre: 'Perú Compras', desc: 'Inteligencia comercial, catálogos electrónicos y capacitación', icono: 'cart' },
 ];
+/** Paquete que se marca como "Más popular" y se abre por defecto. */
+const POPULAR = 'perucompras';
+
+
+
+/** Logo: copia logo-multilimpsac.png a src/assets/. Si usas /public, cambia a 'logo-multilimpsac.png'. */
+const LOGO = 'logo-multilimpsac.png';
+
+/** Cintas del inicio: cada item es una foto de producto. */
+interface Tira { ico: string; label: string; src?: string; }
+const IMG = 'productos/';
+/** Foto por nombre de archivo. `ico` solo se usa si no hubiera `src`. */
+const foto = (archivo: string): Tira => ({ ico: 'tacho', label: '', src: IMG + archivo });
+
+/** Cinta A: 15 fotos. */
+const CINTA_A: Tira[] = [
+ 'recogedor.jpg', 'escoba.jpg', 'tacho.jpg', 'toallas.jpg', 'escobilla.jpg', 'jabon.jpg', 
+ 'desinfectante.jpg', 'trapeador.png', 'tacho_metal.jpg',
+
+].map(foto);
+
+/** Cinta B: 14 fotos. */
+const CINTA_B: Tira[] = [
+ 'papel.jpg', 'dispensador.jpg', 'alcohol.webp', 'detergentes.jpg', 'esponjas.avif', 'pastillas.jpg', 
+ 'carrito.webp', 'paños.jpg', 'jaladores.jpg', 'atrapapolvo.jpg',  
+
+].map(foto);
 
 /** Iconos de trazo (24x24). Todo el set vive aquí, sin dependencias externas ni emojis. */
 const ICONOS: Record<string, string> = {
@@ -42,11 +75,21 @@ const ICONOS: Record<string, string> = {
   bell: 'M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9ZM10 20a2 2 0 0 0 4 0',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5V12l3 2',
   layers: 'M12 3 3 7.5 12 12l9-4.5L12 3Zm-9 9 9 4.5 9-4.5M3 16.5 12 21l9-4.5',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  close: 'M6 6l12 12M18 6 6 18',
+  eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z',
+
+  tacho: 'M4 7h16M10 4h4M6 7l1 12.2A1.8 1.8 0 0 0 8.8 21h6.4a1.8 1.8 0 0 0 1.8-1.8L18 7M10 11v6M14 11v6',
+  recogedor: 'M3 17.5 15 14l6 3.5V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-1.5ZM15 14 18.5 4.5M16.5 4h4',
+  spray: 'M7 21V12a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v9H7ZM9 10V6h5l3-2M18.5 8.5h.01M20.5 10.5h.01M18.5 12.5h.01M11 15h2',
+  toalla: 'M6 6c0-1.1 2.7-2 6-2s6 .9 6 2-2.7 2-6 2-6-.9-6-2ZM6 6v11c0 1.1 2.7 2 6 2s6-.9 6-2V6M9.5 12.5c.8.3 1.6.4 2.5.4s1.7-.1 2.5-.4',
+  papel: 'M5 7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7ZM9 16v3a1.5 1.5 0 0 0 3 0v-3M9.5 9h5',
+  trapeador: 'M17 3 11 13M6 14h8l1.5 4h-11L6 14ZM7 18l-.6 3M10 18v3M13 18l.6 3',
+  jabon: 'M9 21h6a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1ZM12 11V6.5M12 6.5h4.5M10 4h4',
+  balde: 'M5 8h14l-1.4 11a2 2 0 0 1-2 1.7H8.4a2 2 0 0 1-2-1.7L5 8ZM5 8c0-1.7 3.1-3 7-3s7 1.3 7 3M8 13h8',
 };
 
 /** Icono SVG reutilizable (sin emojis). */
-import { WhatsappFlotanteComponent } from './whatsapp-flotante.component';
-
 @Component({
   selector: 'app-ico',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -79,96 +122,338 @@ export class RevealDirective {
 
 @Component({
   selector: 'app-inicio',
-  imports: [WhatsappFlotanteComponent,RouterLink, NgTemplateOutlet, RevealDirective, IcoComponent, CursosPublicosComponent, AnunciosBarraComponent],
+  imports: [WhatsappFlotanteComponent, RouterLink, NgTemplateOutlet, RevealDirective, IcoComponent, CursosPublicosComponent, AnunciosBarraComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:scroll)': 'onScroll()' },
+  styleUrl: './inicio.page.css',
   template: `
     <div class="progress" aria-hidden="true"></div>
     <app-anuncios-barra />
 
-    <!-- ───────── Barra superior ───────── -->
+    <!-- ───────── Barra superior (verde de marca + barra de navegación azul marino) ───────── -->
     <header class="nav" [class.sc]="scrolled()">
-      <div class="nav-in">
-        <div class="marca"><span class="logo">{{ inicial() }}</span><b>{{ nombre() }}</b></div>
-        <nav class="links" aria-label="Principal">
+      <div class="nav-top">
+        <div class="wrap nav-top-in">
+          <button type="button" class="marca" (click)="arriba()" aria-label="Ir al inicio">
+            <img class="logo-img" [src]="logo" [alt]="nombre()" />
+          </button>
+          <div class="acciones">
+            <a class="btn ghost sm" routerLink="/login">Ingresar</a>
+            @if (hayPlanes()) { <button type="button" class="btn dark sm" (click)="ir('planes')">Ver paquetes</button> }
+            <button type="button" class="burger" (click)="menu.set(!menu())" [attr.aria-expanded]="menu()" aria-label="Abrir menú">
+              <app-ico [n]="menu() ? 'close' : 'menu'" [size]="22" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <nav class="nav-bar" [class.open]="menu()" aria-label="Principal">
+        <div class="wrap nav-bar-in">
+          <button type="button" (click)="arriba()">Inicio</button>
+          @if (hayPlanes()) { <button type="button" (click)="ir('planes')">Paquetes y precios</button> }
           <button type="button" (click)="ir('plataforma')">Plataforma</button>
-          @if (hayPlanes()) { <button type="button" (click)="ir('planes')">Paquetes</button> }
           <button type="button" (click)="ir('cursos')">Cursos</button>
           <button type="button" (click)="ir('proceso')">Cómo funciona</button>
           <button type="button" (click)="ir('faq')">Preguntas</button>
-        </nav>
-        <div class="acciones">
-          <a class="btn ghost sm" routerLink="/login">Ingresar</a>
-          @if (hayPlanes()) { <button type="button" class="btn primary sm" (click)="ir('planes')">Ver paquetes</button> }
         </div>
-      </div>
+      </nav>
     </header>
 
-    <!-- ───────── Hero ───────── -->
+    <!-- ───────── Portada: texto + cintas (izquierda) · título del admin + paquetes (derecha) ───────── -->
     <section class="hero">
-      <div class="hero-in">
-        <div class="hero-txt">
-          <span class="pill"><i></i>Contrataciones del Estado</span>
-          <h1>{{ cfg('sitio_titular') }}</h1>
-          <p>{{ cfg('sitio_subtitulo') }}</p>
-          <div class="cta">
-            @if (hayPlanes()) {
-              <button type="button" class="btn light lg" (click)="ir('planes')">
-                Ver paquetes <app-ico n="right" [size]="18" />
-              </button>
-            }
-            <a class="btn ghost lg" routerLink="/login">Ya tengo cuenta</a>
-          </div>
-          <ul class="confianza">
-            @for (c of confianza; track c.t) {
-              <li><app-ico [n]="c.i" [size]="16" /> {{ c.t }}</li>
-            }
-          </ul>
-        </div>
+      <div class="wrap hero-in" [class.solo]="!paquetes().length">
+        <aside class="hero-izq">
+            <h1>Nuestros productos</h1>
+            <p>Elige, compara y contrata en minutos.</p>
 
-        <!-- Vista ilustrativa del panel -->
-        <div class="mock" aria-hidden="true">
-          <div class="mk-card">
-            <div class="mk-bar"><i></i><i></i><i></i><span>Panel de contrataciones</span></div>
-            <div class="mk-body">
-              <div class="mk-tabs"><span class="on">Vigentes</span><span>En evaluación</span><span>Asignadas</span></div>
-              <div class="mk-row">
-                <span class="mk-ico"><app-ico n="doc" [size]="18" /></span>
-                <div class="mk-txt"><b>Servicio de mantenimiento de equipos</b><small>Contratos Menores · vence en 5 días</small></div>
-                <span class="chip ok">Vigente</span>
-                <span class="mk-av">AL</span>
+          <div class="cintas" aria-hidden="true">
+            <div class="cinta">
+              <div class="cinta-in">
+                @for (t of cintaA; track $index) { <ng-container [ngTemplateOutlet]="tira" [ngTemplateOutletContext]="{ $implicit: t }" /> }
               </div>
-              <div class="mk-row">
-                <span class="mk-ico"><app-ico n="cart" [size]="18" /></span>
-                <div class="mk-txt"><b>Suministro de insumos de limpieza</b><small>Perú Compras · catálogo electrónico</small></div>
-                <span class="chip info">Asignada</span>
-                <span class="mk-av b">MR</span>
-              </div>
-              <div class="mk-row">
-                <span class="mk-ico"><app-ico n="civic" [size]="18" /></span>
-                <div class="mk-txt"><b>Adquisición de materiales de oficina</b><small>Contratos Mayores · vence en 2 días</small></div>
-                <span class="chip warn">Por vencer</span>
-                <span class="mk-av c">JP</span>
+            </div>
+            <div class="cinta inv">
+              <div class="cinta-in">
+                @for (t of cintaB; track $index) { <ng-container [ngTemplateOutlet]="tira" [ngTemplateOutletContext]="{ $implicit: t }" /> }
               </div>
             </div>
           </div>
-          <div class="mk-toast">
-            <span class="t-ico"><app-ico n="bell" [size]="18" /></span>
-            <div><b>Nueva asignación</b><small>Tu compañero te asignó una contratación</small></div>
-          </div>
-          <span class="mk-cap">Vista ilustrativa</span>
+        </aside>
+
+        <div class="hero-der">
+          @if (paquetes().length) {
+            <section id="planes" class="paq-zona" aria-label="Paquetes y precios">
+
+              <div class="der-cab">
+                <div class="der-tt">
+                  @if (cfg('sitio_titular')) { <h2>{{ cfg('sitio_titular') }}</h2> }
+                  @if (cfg('sitio_subtitulo')) { <p>{{ cfg('sitio_subtitulo') }}</p> }
+                </div>
+                <div class="sg-ctls">
+                  <div class="ctl">
+                    <span class="ctl-lab">Contratas como</span>
+                    <div class="seg" [attr.data-i]="tipo() === 'empresa' ? 1 : 0" role="group" aria-label="Tipo de cuenta">
+                      <span class="thumb"></span>
+                      <button type="button" [class.on]="tipo() === 'persona'" [attr.aria-pressed]="tipo() === 'persona'" (click)="cambiarCuenta({ tipo: 'persona' })">Persona</button>
+                      <button type="button" [class.on]="tipo() === 'empresa'" [attr.aria-pressed]="tipo() === 'empresa'" (click)="cambiarCuenta({ tipo: 'empresa' })">Empresa</button>
+                    </div>
+                  </div>
+                  <div class="ctl">
+                    <span class="ctl-lab">Pagas</span>
+                    <div class="seg" [attr.data-i]="periodo() === 'anual' ? 1 : 0" role="group" aria-label="Periodo de pago">
+                      <span class="thumb"></span>
+                      <button type="button" [class.on]="periodo() === 'mensual'" [attr.aria-pressed]="periodo() === 'mensual'" (click)="cambiarCuenta({ periodo: 'mensual' })">Mensual</button>
+                      <button type="button" [class.on]="periodo() === 'anual'" [attr.aria-pressed]="periodo() === 'anual'" (click)="cambiarCuenta({ periodo: 'anual' })">
+                        Anual @if (ahorroMax() > 0) { <i class="sv">-{{ ahorroMax() }}%</i> }
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              @if (avisoPrecio()) { <p class="aviso-precio" role="status">{{ avisoPrecio() }}</p> }
+
+              <div class="pk-grid" #grid (scroll)="onCarrusel(grid)">
+          @for (p of paquetesVista(); track p.id) {
+            <article reveal class="pk" [class.pop]="p.id === popular" [class.on]="sel() === p.id" (click)="sel.set(p.id)">
+              @if (p.id === popular) {
+                <span class="pk-tab">Más popular</span>
+              }
+              <div class="pk-card">
+                <header class="pk-head">
+                  <span class="pk-ico"><app-ico [n]="p.icono" [size]="22" /></span>
+                  <div class="pk-tt">
+                    <b>{{ p.nombre }}</b>
+                    <small>{{ p.desc }}</small>
+                  </div>
+                  <span class="pk-radio" aria-hidden="true"><app-ico n="check" [size]="13" /></span>
+                </header>
+
+                <div class="pk-body">
+                  @if (p.planes.length) {
+                    @if (p.planes.length > 1) {
+                      <p class="opts-t">Elige tu plan</p>
+                      <div class="chips" role="radiogroup" aria-label="Plan">
+                        @for (pl of p.planes; track pl.id) {
+                          <button type="button" class="chip-plan" role="radio" [class.on]="planSel(p)?.id === pl.id"
+                                  [attr.aria-checked]="planSel(p)?.id === pl.id" (click)="setSt(p.id, { plan: pl.id })">
+                            @if (destacado(pl)) { <app-ico n="star" [size]="12" /> }
+                            <span>{{ pl.nombre }}</span>
+                          </button>
+                        }
+                      </div>
+                      @if (planSel(p); as ps) {
+                        @if (sub(ps)) { <p class="plan-sub">{{ sub(ps) }}</p> }
+                      }
+                    } @else {
+                      @if (planSel(p); as ps) {
+                        <p class="plan-uno">Plan: <b>{{ ps.nombre }}</b></p>
+                      }
+                    }
+
+                    <p class="opts-t">Elige tu modalidad</p>
+                    <div class="opts" role="radiogroup" aria-label="Modalidad">
+                      @for (m of modosDef; track m.concepto) {
+                          <button type="button" class="opt" role="radio" [attr.aria-checked]="modoEf(p) === m.concepto"
+                                  [class.on]="modoEf(p) === m.concepto" [disabled]="!precioCard(p, m.concepto)"
+                                  (click)="alternarModo(p, m.concepto)">
+                            <span class="opt-dot"><app-ico n="check" [size]="12" /></span>
+                          <span class="opt-txt"><b>{{ m.label }}</b><small>{{ m.desc }}</small></span>
+                          <span class="opt-pr">
+                            @if (precioCard(p, m.concepto); as v) {
+                              @for (k of [tipo() + periodo()]; track k) {
+                                <span class="pk-pr"><b>{{ soles(v.monto) }}</b><em>{{ v.unidad }}</em></span>
+                              }
+                              @if (v.equiv) { <small>{{ v.equiv }}</small> }
+                            } @else {
+                              <small>No disponible</small>
+                            }
+                          </span>
+                        </button>
+                      }
+                    </div>
+                    @if (!hayPrecio(p)) {
+                      <p class="pk-consulta">Este plan no tiene precio para {{ combTxt() }}. Cambia el selector de arriba o escríbenos y te cotizamos.</p>
+                    }
+
+                    @if (tipo() === 'empresa' && planSel(p); as u) {
+                      <ul class="pk-nota">
+                        @for (n of notasEmpresa(u, 'empresa'); track n) { <li>{{ n }}</li> }
+                      </ul>
+                    }
+                  } @else {
+                    <div class="pk-solo">
+                      <b>Servicios personalizados</b>
+                      <span>{{ desdePaquete(p) }}</span>
+                    </div>
+                  }
+
+                  @if (p.servicios.length) {
+                    <p class="opts-t svc-t">Servicios opcionales · pago único</p>
+                    <ul class="svc">
+                      @for (s of p.servicios; track s.id) {
+                        <li>
+                          @if (s.precio !== null) {
+                            <button type="button" class="svc-i" role="checkbox"
+                                    [class.on]="carrito.servicios().includes(s.id)"
+                                    [attr.aria-checked]="carrito.servicios().includes(s.id)"
+                                    (click)="carrito.alternarServicio(s.id)">
+                              <span class="svc-box"><app-ico n="check" [size]="12" /></span>
+                              <span class="svc-n">{{ s.nombre }}</span>
+                              <span class="svc-p">{{ soles(s.precio) }}</span>
+                            </button>
+                          } @else {
+                            <a class="svc-i" routerLink="/solicitar" [queryParams]="{ servicio: s.id }">
+                              <span class="svc-box"></span>
+                              <span class="svc-n">{{ s.nombre }}</span>
+                              <span class="svc-p">A cotizar</span>
+                            </a>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  }
+                </div>
+
+                <div class="pk-foot">
+                  @if (planSel(p); as u) {
+                    @if (enPedido(p)) {
+                      <button type="button" class="btn block done" (click)="quitarDe(p)">
+                        <app-ico n="check" [size]="16" /> En tu pedido · Quitar
+                      </button>
+                    } @else if (modoEf(p)) {
+                      <button type="button" class="btn block primary" (click)="agregarPaquete(p)">Agregar al pedido</button>
+                    } @else if (hayPrecio(p)) {
+                      <button type="button" class="btn block primary" disabled>Elige una modalidad</button>
+                    } @else {
+                      @if (ctaPlan(u); as url) {
+                        <a class="btn out block" [href]="url" target="_blank" rel="noopener">Consultar precio</a>
+                      }
+                    }
+                  } @else {
+                    <button type="button" class="btn primary block" (click)="elegir(p.id)">
+                      Ver servicios <app-ico n="right" [size]="16" />
+                    </button>
+                  }
+
+                  <button type="button" class="pk-more" (click)="elegir(p.id)">
+                    @if (actual()?.id === p.id) { Viendo lo que incluye } @else { Ver qué incluye }
+                    <app-ico n="chevron" [size]="16" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+        <div class="dots" role="group" aria-label="Paquetes">
+          @for (p of paquetesVista(); track p.id; let i = $index) {
+            <button type="button" class="dot" [class.on]="i === idx()" (click)="irA(grid, i)" [attr.aria-label]="p.nombre"></button>
+          }
+        </div>
+        @if (idx() === 0 && paquetesVista().length > 1) {
+          <p class="desliza">Desliza para ver más paquetes <app-ico n="right" [size]="14" /></p>
+        }
+        <p class="nota-precios">Precios en soles (S/). Toca un paquete para ver qué incluye.</p>
+            </section>
+          }
         </div>
       </div>
     </section>
 
-    <div class="fuentes" aria-label="Fuentes de información">
-      <div class="fuentes-in">
-        <span class="f-lab">Información de</span>
-        <ul>
-          <li>SEACE</li><li>PLADICOP</li><li>Perú Compras</li>
-        </ul>
-      </div>
-    </div>
+    @if (error()) { <p class="aviso">{{ error() }}</p> }
+
+    <!-- ───────── Detalle del paquete elegido ───────── -->
+    @if (paquetes().length) {
+      <section id="detalle" class="seccion det">
+        <div class="det-tabs" role="tablist" aria-label="Paquetes">
+          <span class="det-lab">Lo que incluye</span>
+          <div class="det-pills">
+            @for (q of paquetes(); track q.id) {
+              <button type="button" role="tab" class="dp" [class.on]="actual()?.id === q.id" [attr.aria-selected]="actual()?.id === q.id" (click)="sel.set(q.id)">
+                <app-ico [n]="q.icono" [size]="16" /> {{ q.nombre }}
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (actual(); as a) {
+          @for (x of [a]; track x.id) {
+            <div class="panel">
+              <div class="pq-head">
+                <span class="pq-ico"><app-ico [n]="x.icono" [size]="26" /></span>
+                <div class="pq-txt">
+                  <h3 class="tit">{{ x.nombre }}</h3>
+                  <p class="sub">{{ x.desc }}</p>
+                </div>
+                <ul class="pq-facts">
+                  @if (x.planes.length) { <li><b>{{ x.planes.length }}</b> {{ x.planes.length === 1 ? 'plan' : 'planes' }}</li> }
+                  @if (x.servicios.length) { <li><b>{{ x.servicios.length }}</b> {{ x.servicios.length === 1 ? 'servicio' : 'servicios' }}</li> }
+                </ul>
+              </div>
+
+              <!-- Bloque 1: Qué incluye tu plan -->
+              @if (planSel(x); as ps) {
+                <div class="plan-inc">
+                  <div class="pi-head">
+                    <span class="eyebrow">{{ x.planes.length > 1 ? 'Plan seleccionado' : 'Tu plan' }}</span>
+                    <h3>{{ ps.nombre }}</h3>
+                    @if (sub(ps)) { <p class="sub">{{ sub(ps) }}</p> }
+                    @if (precioCard(x, modoEf(x) ?? ''); as pv) {
+                      <p class="pi-precio">
+                        <b>{{ soles(pv.monto) }}</b> <em>{{ pv.unidad }}</em>
+                        <span>{{ modoLabel(modoEf(x)) }} · {{ tipo() === 'empresa' ? 'Empresa' : 'Persona' }}</span>
+                      </p>
+                    }
+                    <div class="mods">
+                      @for (m of modulosDe(ps); track m) { <span class="mod">{{ m }}</span> }
+                    </div>
+                  </div>
+                  <h4 class="pi-tit">Qué incluye tu plan</h4>
+                  @if (incluye(ps).length) {
+                    <ul class="incluye pi-list">
+                      @for (t of incluye(ps); track t) { <li>{{ t }}</li> }
+                    </ul>
+                  } @else {
+                    <p class="vacio-col">Escríbenos y te contamos qué incluye este plan.</p>
+                  }
+                  @if (tipo() === 'empresa') {
+                    <p class="pi-nota">Para empresas: {{ notasEmpresa(ps, 'empresa').join(' · ') }}</p>
+                  }
+                </div>
+              }
+
+              <!-- Bloques 2 y 3: Cursos incluidos | Servicios disponibles -->
+              @if (x.id !== 'combos') {
+                <div id="cursos" class="det-stack" [class.solo]="!x.servicios.length">
+                  <app-cursos-publicos [filtro]="x.id" [plan]="planSel(x)?.nombre ?? ''" titulo="Cursos incluidos" />
+
+                  @if (x.servicios.length) {
+                    <div class="det-serv">
+                      <div class="col-head">
+                        <span class="eyebrow">Informativo</span>
+                        <h3>Servicios disponibles</h3>
+                        <p class="sub">Cada servicio tiene su propio precio. Para agregarlos, márcalos en la tarjeta del paquete.</p>
+                      </div>
+                      @for (g of grupos(x.servicios); track g.categoria) {
+                        <h5 class="cat">{{ g.categoria }}</h5>
+                        <ul class="lista-serv">
+                          @for (s of g.items; track s.id) {
+                            <li><ng-container [ngTemplateOutlet]="filaServ" [ngTemplateOutletContext]="{ $implicit: s }" /></li>
+                          }
+                        </ul>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+
+              @if (x.planes.length > 1 && beneficios().length) {
+                <h4 class="subtit">Compara los planes de {{ x.nombre }}</h4>
+                <ng-container [ngTemplateOutlet]="tabla" [ngTemplateOutletContext]="{ $implicit: x.planes }" />
+              }
+            </div>
+          }
+        }
+      </section>
+    }
 
     <!-- ───────── Plataforma ───────── -->
     <section id="plataforma" class="seccion">
@@ -187,122 +472,6 @@ export class RevealDirective {
         }
       </div>
     </section>
-
-    @if (error()) { <p class="aviso">{{ error() }}</p> }
-
-    <!-- ───────── Paquetes ───────── -->
-    @if (hayPlanes()) {
-      <section id="planes" class="seccion">
-        <div reveal class="sec-head centro">
-          <span class="eyebrow">Paquetes</span>
-          <h2>Elige tu paquete</h2>
-          <p class="sub">Tres formas de venderle al Estado. Elige una o combínalas en un plan.</p>
-        </div>
-
-        @if (paquetes().length) {
-          <div class="paquetes">
-            @for (p of paquetes(); track p.id) {
-              <button type="button" reveal class="paq" [class.on]="actual()?.id === p.id"
-                      [attr.aria-pressed]="actual()?.id === p.id" (click)="sel.set(p.id)">
-                <span class="tick"><app-ico n="check" [size]="14" /></span>
-                <span class="paq-ico"><app-ico [n]="p.icono" [size]="24" /></span>
-                <b>{{ p.nombre }}</b>
-                <small>{{ p.desc }}</small>
-              </button>
-            }
-          </div>
-        }
-
-        <div class="toggles">
-          <div class="seg" [attr.data-i]="tipo() === 'empresa' ? 1 : 0">
-            <span class="thumb"></span>
-            <button type="button" [class.on]="tipo() === 'persona'" (click)="tipo.set('persona')">Persona natural</button>
-            <button type="button" [class.on]="tipo() === 'empresa'" (click)="tipo.set('empresa')">Empresa</button>
-          </div>
-          <div class="seg" [attr.data-i]="periodo() === 'anual' ? 1 : 0">
-            <span class="thumb"></span>
-            <button type="button" [class.on]="periodo() === 'mensual'" (click)="periodo.set('mensual')">Mensual</button>
-            <button type="button" [class.on]="periodo() === 'anual'" (click)="periodo.set('anual')">Anual</button>
-          </div>
-        </div>
-
-        @if (actual(); as a) {
-          @for (x of [a]; track x.id) {
-            <div class="panel">
-              <h3 class="tit">{{ x.nombre }}</h3>
-              @if (x.planes.length) {
-                <h4 class="subtit">Suscripciones</h4>
-                <div class="planes">
-                  @for (p of x.planes; track p.id) {
-                    <ng-container [ngTemplateOutlet]="tarjeta" [ngTemplateOutletContext]="{ $implicit: p }" />
-                  }
-                </div>
-              }
-              <div id="cursos"><app-cursos-publicos [filtro]="x.id" titulo="Cursos incluidos" /></div>
-              @if (x.servicios.length) {
-                <h4 class="subtit">Servicios personalizados</h4>
-                @for (g of grupos(x.servicios); track g.categoria) {
-                  <h5 class="cat">{{ g.categoria }}</h5>
-                  <div class="servs">
-                    @for (s of g.items; track s.id) {
-                      <ng-container [ngTemplateOutlet]="tarjetaServ" [ngTemplateOutletContext]="{ $implicit: s }" />
-                    }
-                  </div>
-                }
-              }
-            </div>
-          }
-        }
-
-        @if (combos().length) {
-          <div reveal class="sec-head centro combo-t">
-            <span class="eyebrow">Combos</span>
-            <h3 class="h3">Combos con varios módulos</h3>
-            <p class="sub">Todo lo que necesitas en un solo plan.</p>
-          </div>
-          <div class="planes">
-            @for (p of combos(); track p.id) {
-              <ng-container [ngTemplateOutlet]="tarjeta" [ngTemplateOutletContext]="{ $implicit: p }" />
-            }
-          </div>
-        }
-
-        @if (planes().length > 1 && beneficios().length) {
-          <div reveal class="sec-head centro comp-t">
-            <span class="eyebrow">Comparativa</span>
-            <h3 class="h3">Compara los planes</h3>
-          </div>
-          <div reveal class="tabla-wrap">
-            <table class="comp">
-              <thead>
-                <tr>
-                  <th>Beneficios</th>
-                  @for (p of planes(); track p.id) { <th>{{ p.nombre }}</th> }
-                </tr>
-              </thead>
-              <tbody>
-                @for (b of beneficios(); track b.id) {
-                  <tr>
-                    <td>{{ b.nombre }}</td>
-                    @for (p of planes(); track p.id) {
-                      <td>
-                        @if (!valor(p, b)) {
-                          <span class="no">—</span>
-                        } @else if (b.tipo === 'check') {
-                          <span class="ok"><app-ico n="check" [size]="14" /></span>
-                        } @else {
-                          {{ valor(p, b) }}
-                        }
-                      </td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </section>
-    }
 
     <!-- ───────── Servicios sin paquete ───────── -->
     @if (generales().length) {
@@ -360,14 +529,14 @@ export class RevealDirective {
 
     <!-- ───────── Banda final ───────── -->
     <section class="banda">
-      <div reveal class="banda-in">
+      <div reveal class="wrap banda-in">
         <div>
           <h2>Empieza a cotizar con tu equipo</h2>
           <p>Elige tu paquete y recibe tu acceso por correo en minutos.</p>
         </div>
         <div class="banda-cta">
           @if (hayPlanes()) {
-            <button type="button" class="btn light lg" (click)="ir('planes')">Ver paquetes <app-ico n="right" [size]="18" /></button>
+            <button type="button" class="btn brand lg" (click)="ir('planes')">Ver paquetes <app-ico n="right" [size]="18" /></button>
           }
           @if (ctaGeneral(); as url) {
             <a class="btn ghost lg" [href]="url" target="_blank" rel="noopener">Hablar con ventas</a>
@@ -376,23 +545,33 @@ export class RevealDirective {
       </div>
     </section>
 
+    <!-- Barra del pedido: Suscripción y Servicios por separado, con total -->
     @if (carrito.cantidad() > 0) {
       <div class="barra" role="region" aria-label="Tu pedido">
-        <span class="b-info">
+        <div class="b-info">
           <app-ico n="cart" [size]="18" />
-          <b>{{ carrito.cantidad() }}</b> {{ carrito.cantidad() === 1 ? 'elemento' : 'elementos' }}
+          <span class="b-lineas">
+            @if (nPlanes() > 0) {
+              <span>Suscripción <b>{{ soles(totalSuscripcion()) }}</b> {{ periodo() === 'anual' ? '/ año' : '/ mes' }}</span>
+            }
+            @if (carrito.servicios().length > 0) {
+              <span>Servicios <b>{{ soles(totalServicios()) }}</b> pago único</span>
+            }
+          </span>
           <i></i>
-          <b>{{ soles(totalEstimado()) }}</b>
-        </span>
-        <button type="button" class="btn ghost sm" (click)="carrito.vaciar()">Vaciar</button>
-        <a class="btn primary sm" routerLink="/comprar">Continuar <app-ico n="right" [size]="16" /></a>
+          <span class="b-total">Hoy pagas <b>{{ soles(totalEstimado()) }}</b></span>
+        </div>
+        <div class="b-acc">
+          <button type="button" class="btn ghost sm" (click)="carrito.vaciar()">Vaciar</button>
+          <a class="btn brand sm" routerLink="/comprar">Continuar <app-ico n="right" [size]="16" /></a>
+        </div>
       </div>
     }
 
     <footer class="pie">
-      <div class="pie-in">
-        <div class="pie-marca"><span class="logo sm">{{ inicial() }}</span><b>{{ nombre() }}</b></div>
-        <nav style="display:flex;gap:18px;font-size:.85rem">
+      <div class="wrap pie-in">
+        <div class="pie-marca"><img class="logo-img" [src]="logo" [alt]="nombre()" /></div>
+        <nav class="pie-links">
           <a href="/terminos">Términos y condiciones</a>
           <a href="/privacidad">Privacidad</a>
         </nav>
@@ -409,62 +588,31 @@ export class RevealDirective {
       <button type="button" class="fab up" [class.show]="fab()" (click)="arriba()" aria-label="Volver arriba">
         <app-ico n="up" [size]="20" />
       </button>
-      @if (ctaGeneral(); as url) {
-        <a class="fab wa" [href]="url" target="_blank" rel="noopener">
-          <app-ico n="chat" [size]="20" /><span>Escríbenos</span>
-        </a>
-      }
+
     </div>
 
-    <!-- Tarjeta de plan (se reutiliza en paquetes y combos) -->
-    <ng-template #tarjeta let-p>
-      <article reveal class="plan" [class.dest]="p.destacado">
-        @if (p.destacado) { <span class="rec"><app-ico n="star" [size]="13" /> Recomendado</span> }
-        <h3>{{ p.nombre }}</h3>
-        <p class="st">{{ p.subtitulo }}</p>
+    <!-- Imagen de la cinta -->
+    <ng-template #tira let-t>
+      <div class="tira">
+        @if (t.src) { <img [src]="t.src" [alt]="t.label || 'Producto'" referrerpolicy="no-referrer" decoding="async" /> } @else { <app-ico [n]="t.ico" [size]="52" /> }
+        @if (t.label) { <span>{{ t.label }}</span> }
+      </div>
+    </ng-template>
 
-        <div class="precio">
-          @for (l of lineasPrecio(p); track l.concepto + tipo() + periodo(); let i = $index) {
-            <div class="linea" [style.--i]="i">
-              <span class="lab">{{ l.label }}</span>
-              <span><b>{{ soles(l.monto) }}</b> <small>/ {{ periodo() === 'anual' ? 'año' : 'mes' }}</small></span>
-              @if (l.nota) { <small class="nota">{{ l.nota }}</small> }
-            </div>
-          } @empty {
-            <div class="linea"><span class="lab">Consulta el precio con nuestro equipo</span></div>
+    <!-- Fila de servicio (lista compacta dentro del detalle) -->
+    <ng-template #filaServ let-s>
+      <div class="fs">
+        <div class="fs-txt">
+          <b>{{ s.nombre }}</b>
+          @if (s.descripcion) { <p>{{ s.descripcion }}</p> }
+          @if (s.entregables.length) {
+            <ul class="fs-ent">
+              @for (e of s.entregables; track $index) { <li>{{ e }}</li> }
+            </ul>
           }
         </div>
-
-        @if (tipo() === 'empresa') {
-          <ul class="extras">
-            @for (n of notasEmpresa(p); track n) { <li>{{ n }}</li> }
-          </ul>
-        }
-
-        <div class="mods">
-          @for (m of modulosDe(p); track m) { <span class="mod">{{ m }}</span> }
-        </div>
-
-        <ul class="incluye">
-          @for (t of incluye(p); track t) { <li>{{ t }}</li> }
-        </ul>
-
-        @for (m of modosPlan(p); track m.modo) {
-          <button type="button" class="btn block" [class.primary]="enCarrito(p, m.modo)" [class.out]="!enCarrito(p, m.modo)"
-                  (click)="alternarPlan(p, m.modo)">
-            @if (enCarrito(p, m.modo)) {
-              <app-ico n="check" [size]="16" /> {{ m.label }} · Quitar
-            } @else {
-              Elegir: {{ m.label }}
-            }
-          </button>
-        }
-        @if (!modosPlan(p).length) {
-          @if (ctaPlan(p); as url) {
-            <a class="btn out block" [href]="url" target="_blank" rel="noopener">Consultar</a>
-          }
-        }
-      </article>
+        <span class="pr">{{ s.precio === null ? 'A cotizar' : 'Desde ' + soles(s.precio) }}</span>
+      </div>
     </ng-template>
 
     <!-- Tarjeta de servicio -->
@@ -488,278 +636,39 @@ export class RevealDirective {
         </div>
       </article>
     </ng-template>
+
+    <!-- Tabla comparativa (se reutiliza por paquete y para combos) -->
+    <ng-template #tabla let-lista>
+      <div reveal class="tabla-wrap">
+        <table class="comp">
+          <thead>
+            <tr>
+              <th>Beneficios</th>
+              @for (p of lista; track p.id) { <th>{{ p.nombre }}</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (b of beneficios(); track b.id) {
+              <tr>
+                <td>{{ b.nombre }}</td>
+                @for (p of lista; track p.id) {
+                  <td>
+                    @if (!valor(p, b)) {
+                      <span class="no">—</span>
+                    } @else if (b.tipo === 'check') {
+                      <span class="ok"><app-ico n="check" [size]="14" /></span>
+                    } @else {
+                      {{ valor(p, b) }}
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </ng-template>
   `,
-  styles: [`
-    :host {
-      --navy: #0a1a3a; --navy-2: #112a5e; --blue: #1d4ed8; --blue-2: #2f6bff; --sky: #8fb0ff;
-      --red: #c8102e; --bg: #f5f7fb; --ink: #0f1c3a; --muted: #5a6784; --line: #dfe5f1;
-      --ease: cubic-bezier(.2, .8, .2, 1);
-      display: block; position: relative; overflow-x: clip; background: var(--bg); color: var(--ink);
-      font-family: Sora, Inter, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif; -webkit-font-smoothing: antialiased;
-    }
-    * { box-sizing: border-box; }
-
-    /* ── Progreso de scroll ── */
-    .progress { position: fixed; top: 0; left: 0; z-index: 70; width: 100%; height: 3px; transform: scaleX(0); transform-origin: 0 50%;
-      background: linear-gradient(90deg, var(--red), var(--blue-2)); }
-    @supports (animation-timeline: scroll()) {
-      .progress { animation: grow linear both; animation-timeline: scroll(root); }
-      @keyframes grow { to { transform: scaleX(1); } }
-    }
-
-    /* ── Aparición al hacer scroll ── */
-    .rv { opacity: 0; translate: 0 20px;
-      transition: opacity .7s var(--ease) var(--d, 0ms), translate .7s var(--ease) var(--d, 0ms), transform .3s var(--ease), box-shadow .3s, border-color .25s, background .25s, color .25s; }
-    .rv.in { opacity: 1; translate: 0 0; }
-    .rv:nth-child(2) { --d: 80ms; } .rv:nth-child(3) { --d: 160ms; } .rv:nth-child(4) { --d: 240ms; }
-
-    /* ── Barra superior ── */
-    .nav { position: sticky; top: 0; z-index: 60; background: rgb(10 26 58 / .92); backdrop-filter: blur(14px) saturate(1.3); border-bottom: 1px solid rgb(255 255 255 / .08); transition: box-shadow .3s; }
-    .nav.sc { box-shadow: 0 14px 30px -18px rgb(10 26 58 / .9); }
-    .nav-in { max-width: 1180px; height: 66px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .marca { display: flex; align-items: center; gap: 12px; color: #fff; font-size: 1.08rem; letter-spacing: -.01em; }
-    .logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--blue-2), var(--blue)); box-shadow: inset 0 -3px 0 var(--red), 0 8px 18px -8px rgb(29 78 216 / .8); }
-    .logo.sm { width: 32px; height: 32px; border-radius: 9px; font-size: .9rem; }
-    .links { display: flex; align-items: center; gap: 2px; }
-    .links button { border: 0; background: none; font: inherit; font-size: .88rem; font-weight: 500; color: #c3d0f2; padding: 9px 14px; border-radius: 10px; cursor: pointer; transition: .2s; }
-    .links button:hover { color: #fff; background: rgb(255 255 255 / .08); }
-    .acciones { display: flex; align-items: center; gap: 8px; }
-
-    /* ── Botones ── */
-    .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 12px;
-      border: 1.5px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer;
-      transition: transform .2s, box-shadow .2s, border-color .2s, background .2s, color .2s; }
-    .btn:hover { transform: translateY(-1px); }
-    .btn:active { transform: scale(.98); }
-    .btn:focus-visible, .seg button:focus-visible, .paq:focus-visible, .links button:focus-visible, .fab:focus-visible, summary:focus-visible { outline: 3px solid rgb(47 107 255 / .45); outline-offset: 2px; }
-    .btn.primary { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--blue), var(--blue-2)); box-shadow: 0 10px 22px -10px rgb(29 78 216 / .8); }
-    .btn.primary:hover { box-shadow: 0 14px 26px -10px rgb(29 78 216 / .9); }
-    .btn.out { color: var(--blue); background: transparent; border-color: rgb(29 78 216 / .45); }
-    .btn.out:hover { background: rgb(29 78 216 / .06); border-color: var(--blue); }
-    .btn.light { color: var(--navy); border-color: transparent; background: #fff; box-shadow: 0 12px 26px -12px rgb(0 0 0 / .6); }
-    .btn.ghost { color: #fff; background: rgb(255 255 255 / .05); border-color: rgb(255 255 255 / .28); }
-    .btn.ghost:hover { background: rgb(255 255 255 / .12); border-color: rgb(255 255 255 / .6); }
-    .btn.sm { height: 38px; padding: 0 16px; font-size: .84rem; }
-    .btn.lg { height: 52px; padding: 0 26px; font-size: 1rem; }
-    .btn.block { width: 100%; }
-
-    /* ── Hero ── */
-    .hero { position: relative; overflow: hidden; isolation: isolate; color: #fff;
-      background: radial-gradient(80% 90% at 0% 0%, var(--navy-2) 0%, transparent 60%), radial-gradient(60% 70% at 100% 100%, #3a0f24 0%, transparent 65%), var(--navy); }
-    .hero::before { content: ''; position: absolute; inset: 0; z-index: -1;
-      background-image: linear-gradient(rgb(255 255 255 / .04) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .04) 1px, transparent 1px); background-size: 48px 48px;
-      -webkit-mask-image: radial-gradient(80% 90% at 35% 40%, #000 20%, transparent 80%); mask-image: radial-gradient(80% 90% at 35% 40%, #000 20%, transparent 80%); }
-    .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 33.34%, #f5f7fb 33.34% 66.67%, var(--red) 66.67%); }
-    .hero-in { max-width: 1180px; margin: 0 auto; padding: 76px 20px 92px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 56px; align-items: center; }
-    .hero-txt > * { animation: rise .8s var(--ease) both; }
-    .hero-txt > :nth-child(2) { animation-delay: .08s; } .hero-txt > :nth-child(3) { animation-delay: .16s; } .hero-txt > :nth-child(4) { animation-delay: .24s; } .hero-txt > :nth-child(5) { animation-delay: .32s; }
-    @keyframes rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
-    .pill { display: inline-flex; align-items: center; gap: 9px; padding: 7px 15px; border-radius: 999px; font-size: .76rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--sky); background: rgb(143 176 255 / .1); border: 1px solid rgb(143 176 255 / .3); }
-    .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--sky); animation: ping 2.2s infinite; }
-    @keyframes ping { 0% { box-shadow: 0 0 0 0 rgb(143 176 255 / .6); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
-    h1 { margin: 22px 0 18px; font-size: clamp(2.1rem, 4.4vw, 3.5rem); line-height: 1.07; font-weight: 800; letter-spacing: -.035em; }
-    .hero p { margin: 0 0 30px; max-width: 540px; color: #c3d0f2; font-size: 1.06rem; line-height: 1.7; }
-    .cta { display: flex; gap: 12px; flex-wrap: wrap; }
-    .confianza { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 34px 0 0; padding: 0; list-style: none; font-size: .84rem; color: #aebde6; }
-    .confianza li { display: inline-flex; align-items: center; gap: 8px; } .confianza app-ico { color: var(--sky); }
-
-    /* ── Vista ilustrativa ── */
-    .mock { position: relative; width: 100%; max-width: 520px; margin-left: auto; animation: rise 1s var(--ease) .2s both; }
-    .mk-card { overflow: hidden; background: #fff; color: var(--ink); border-radius: 18px; box-shadow: 0 40px 80px -30px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .08); animation: float 8s ease-in-out infinite; }
-    @keyframes float { 50% { transform: translateY(-8px); } }
-    .mk-bar { display: flex; align-items: center; gap: 6px; padding: 12px 16px; background: #f1f4fa; border-bottom: 1px solid var(--line); font-size: .72rem; font-weight: 600; color: var(--muted); }
-    .mk-bar i { width: 9px; height: 9px; border-radius: 50%; background: #d3dbec; } .mk-bar span { margin-left: 10px; }
-    .mk-body { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
-    .mk-tabs { display: flex; gap: 6px; margin-bottom: 4px; }
-    .mk-tabs span { padding: 5px 12px; border-radius: 999px; font-size: .7rem; font-weight: 600; color: var(--muted); background: #f1f4fa; }
-    .mk-tabs .on { color: #fff; background: var(--navy); }
-    .mk-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
-    .mk-ico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--blue); background: rgb(29 78 216 / .09); flex: none; }
-    .mk-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .mk-txt b { font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mk-txt small { color: var(--muted); font-size: .7rem; }
-    .chip { padding: 3px 10px; border-radius: 999px; font-size: .66rem; font-weight: 700; white-space: nowrap; }
-    .chip.ok { color: #047857; background: #d1fae5; } .chip.warn { color: #b45309; background: #fef3c7; } .chip.info { color: var(--blue); background: rgb(29 78 216 / .1); }
-    .mk-av { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: .62rem; font-weight: 700; color: #fff; background: var(--blue); flex: none; }
-    .mk-av.b { background: #0f766e; } .mk-av.c { background: var(--red); }
-    .mk-toast { position: absolute; left: -30px; bottom: 6px; display: flex; align-items: center; gap: 12px; padding: 12px 18px 12px 14px; color: var(--ink); background: #fff; border-radius: 14px;
-      border-left: 4px solid var(--blue); box-shadow: 0 24px 50px -20px rgb(0 0 0 / .7); animation: float 6s ease-in-out -2s infinite; }
-    .mk-toast b { display: block; font-size: .8rem; } .mk-toast small { color: var(--muted); font-size: .7rem; }
-    .t-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: #fff; background: var(--blue); }
-    .mk-cap { position: absolute; right: 0; bottom: -34px; font-size: .7rem; color: #8ea3d6; }
-
-    /* ── Fuentes ── */
-    .fuentes { background: #fff; border-bottom: 1px solid var(--line); }
-    .fuentes-in { max-width: 1180px; margin: 0 auto; padding: 18px 20px; display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-    .f-lab { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-    .fuentes ul { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
-    .fuentes li { padding: 6px 16px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; font-weight: 700; letter-spacing: .04em; color: var(--navy); background: var(--bg); }
-
-    /* ── Secciones ── */
-    .seccion { position: relative; max-width: 1180px; margin: 0 auto; padding: 84px 20px 20px; }
-    .seccion.estrecha { max-width: 860px; }
-    .seccion.alt { max-width: none; margin-top: 64px; padding: 76px 20px 72px; background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    .seccion.alt > * { max-width: 1140px; margin-left: auto; margin-right: auto; }
-    .sec-head { max-width: 680px; margin-bottom: 38px; } .sec-head.centro { margin-left: auto; margin-right: auto; text-align: center; }
-    .eyebrow { display: inline-flex; align-items: center; gap: 10px; font-size: .72rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--blue); }
-    .eyebrow::before { content: ''; width: 24px; height: 3px; border-radius: 2px; background: var(--red); }
-    h2 { margin: 12px 0 10px; font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.12; font-weight: 800; letter-spacing: -.03em; }
-    .h3 { margin: 12px 0 8px; font-size: 1.55rem; font-weight: 800; letter-spacing: -.025em; }
-    .sub { margin: 0; color: var(--muted); line-height: 1.65; }
-    .aviso { text-align: center; color: #a3122a; }
-
-    /* ── Plataforma ── */
-    .feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
-    .feat { padding: 28px; background: #fff; border: 1px solid var(--line); border-radius: 18px; }
-    .feat:hover { transform: translateY(-4px); border-color: rgb(29 78 216 / .5); box-shadow: 0 24px 44px -28px rgb(10 26 58 / .5); }
-    .f-ico { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 22px; border-radius: 13px; color: var(--blue); background: rgb(29 78 216 / .09); transition: .3s; }
-    .feat:hover .f-ico { color: #fff; background: var(--blue); }
-    .feat h3 { margin: 0 0 8px; font-size: 1.08rem; font-weight: 700; letter-spacing: -.015em; }
-    .feat p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.65; }
-
-    /* ── Paquetes ── */
-    .paquetes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
-    .paq { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 26px; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 18px; font: inherit; color: inherit; cursor: pointer; }
-    .paq::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--red); transform: scaleX(0); transform-origin: left; transition: transform .4s var(--ease); }
-    .paq:hover { border-color: var(--blue); transform: translateY(-3px); }
-    .paq-ico { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 10px; border-radius: 13px; color: var(--blue); background: rgb(29 78 216 / .09); transition: .3s; }
-    .paq b { font-size: 1.08rem; letter-spacing: -.01em; } .paq small { color: var(--muted); line-height: 1.55; font-size: .84rem; }
-    .paq.on { color: #fff; border-color: var(--navy); background: linear-gradient(160deg, var(--navy), var(--navy-2)); box-shadow: 0 22px 44px -24px rgb(10 26 58 / .85); }
-    .paq.on::before { transform: scaleX(1); } .paq.on small { color: #b4c0de; } .paq.on .paq-ico { color: #fff; background: rgb(255 255 255 / .1); }
-    .tick { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--navy); background: #fff; transform: scale(0); transition: transform .35s cubic-bezier(.34, 1.4, .64, 1); }
-    .paq.on .tick { transform: scale(1); }
-
-    /* ── Interruptores ── */
-    .toggles { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin: 28px 0 6px; }
-    .seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 13px; background: #e3e9f6; }
-    .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 2); border-radius: 10px; background: var(--navy); box-shadow: inset 0 -2px 0 var(--red), 0 6px 14px -6px rgb(10 26 58 / .6); transition: transform .4s cubic-bezier(.34, 1.4, .64, 1); }
-    .seg[data-i='1'] .thumb { transform: translateX(100%); }
-    .seg button { position: relative; z-index: 1; border: 0; background: none; padding: 10px 22px; border-radius: 10px; font: inherit; font-size: .86rem; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; transition: color .25s; }
-    .seg button.on { color: #fff; }
-
-    .panel { animation: swap .5s var(--ease) both; }
-    @keyframes swap { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-    .tit { margin: 34px 0 2px; font-size: 1.55rem; font-weight: 800; letter-spacing: -.025em; }
-    .subtit { margin: 22px 0 12px; font-size: .76rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-    .combo-t { margin-top: 72px; } .comp-t { margin-top: 72px; margin-bottom: 22px; }
-
-    /* ── Planes ── */
-    .planes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; align-items: stretch; padding-top: 16px; }
-    .plan { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 28px; background: #fff; border: 1.5px solid var(--line); border-radius: 20px; }
-    .plan:hover { transform: translateY(-4px); box-shadow: 0 26px 48px -28px rgb(10 26 58 / .5); }
-    .plan:not(.dest):hover { border-color: rgb(29 78 216 / .5); }
-    .plan h3 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -.02em; }
-    .st { margin: 0; min-height: 2.5em; color: var(--muted); font-size: .86rem; line-height: 1.55; }
-    .precio { display: flex; flex-direction: column; gap: 14px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    .linea { display: flex; flex-direction: column; animation: pop .5s cubic-bezier(.34, 1.4, .64, 1) both; animation-delay: calc(var(--i, 0) * 70ms); }
-    @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
-    .linea .lab { font-size: .78rem; color: var(--muted); }
-    .linea b { font-size: 1.75rem; font-weight: 800; letter-spacing: -.035em; } .linea small { color: var(--muted); }
-    .nota { display: inline-block; width: fit-content; margin-top: 5px; padding: 2px 10px; border-radius: 6px; font-weight: 600; color: var(--blue) !important; background: rgb(29 78 216 / .09); }
-    .extras { margin: 0; padding-left: 18px; color: var(--muted); font-size: .8rem; line-height: 1.7; }
-    .mods { display: flex; gap: 6px; flex-wrap: wrap; }
-    .mod { padding: 4px 11px; border-radius: 7px; font-size: .7rem; font-weight: 600; color: var(--blue); background: rgb(29 78 216 / .09); }
-    .incluye { margin: 0 0 10px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; flex: 1; font-size: .86rem; }
-    .incluye li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
-    .incluye li::before { content: ''; flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%231d4ed8' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, rgb(29 78 216 / .1); }
-
-    .plan.dest { color: #fff; border-color: transparent; background: linear-gradient(170deg, var(--navy), var(--navy-2)); box-shadow: 0 30px 60px -30px rgb(10 26 58 / .85); }
-    .plan.dest::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 20px 20px 0 0; background: linear-gradient(90deg, var(--red), var(--blue-2)); }
-    .rec { position: absolute; top: -13px; left: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px; font-size: .7rem; font-weight: 700; letter-spacing: .04em; color: #fff; background: var(--red); box-shadow: 0 8px 18px -8px rgb(200 16 46 / .9); }
-    .plan.dest .st, .plan.dest .linea .lab, .plan.dest .linea small { color: #9db2e6; }
-    .plan.dest .precio { border-color: rgb(255 255 255 / .14); }
-    .plan.dest .nota { color: #fff !important; background: rgb(255 255 255 / .12); }
-    .plan.dest .extras { color: #b4c0de; }
-    .plan.dest .mod { color: #dbe5fb; background: rgb(255 255 255 / .1); }
-    .plan.dest .incluye { color: #dbe5fb; }
-    .plan.dest .incluye li::before {
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%238fb0ff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, rgb(143 176 255 / .16); }
-    .plan.dest .btn.out { color: #fff; border-color: rgb(255 255 255 / .45); }
-    .plan.dest .btn.out:hover { background: rgb(255 255 255 / .1); border-color: #fff; }
-    .plan.dest .btn.primary { color: var(--navy); background: #fff; box-shadow: 0 10px 24px -10px rgb(0 0 0 / .6); }
-
-    /* ── Tabla comparativa ── */
-    .tabla-wrap { overflow-x: auto; background: #fff; border: 1.5px solid var(--line); border-radius: 18px; }
-    .comp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .88rem; }
-    .comp th, .comp td { padding: 15px 18px; text-align: center; border-bottom: 1px solid #edf1f9; }
-    .comp thead th { font-size: .68rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: #b4c0de; background: linear-gradient(180deg, var(--navy), var(--navy-2)); border-bottom: 0; }
-    .comp th:first-child, .comp td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: #fff; }
-    .comp thead th:first-child { background: var(--navy); }
-    .comp tbody tr:hover td { background: #f6f8fe; } .comp tbody tr:last-child td { border-bottom: 0; }
-    .ok { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--blue); background: rgb(29 78 216 / .1); }
-    .no { color: #c4cde2; }
-
-    /* ── Servicios ── */
-    .cat { margin: 30px 0 14px; font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
-    .servs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
-    .serv { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 10px; padding: 26px; background: #fff; border: 1.5px solid var(--line); border-radius: 18px; }
-    .seccion.alt .serv { background: var(--bg); }
-    .serv::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--red), var(--blue-2)); transform: scaleX(0); transform-origin: left; transition: transform .4s var(--ease); }
-    .serv:hover { transform: translateY(-4px); border-color: rgb(29 78 216 / .5); box-shadow: 0 24px 44px -28px rgb(10 26 58 / .5); } .serv:hover::before { transform: scaleX(1); }
-    .serv h4 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
-    .desc { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.6; }
-    .serv ul { margin: 0; padding-left: 18px; flex: 1; font-size: .86rem; line-height: 1.7; color: #34405e; } .serv li::marker { color: var(--red); }
-    .serv-pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
-    .pr { font-weight: 800; letter-spacing: -.01em; }
-
-    /* ── Cómo funciona ── */
-    .pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; counter-reset: p; }
-    .paso { position: relative; padding: 30px 28px; background: #fff; border: 1px solid var(--line); border-radius: 18px; }
-    .paso::after { content: ''; position: absolute; top: 56px; left: calc(100% + 2px); width: 16px; height: 2px; background: var(--line); }
-    .paso:last-child::after { display: none; }
-    .p-num { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 18px; border-radius: 12px; font-weight: 800; color: #fff; background: var(--navy); box-shadow: inset 0 -3px 0 var(--red); }
-    .paso h3 { margin: 0 0 8px; font-size: 1.08rem; font-weight: 700; letter-spacing: -.015em; }
-    .paso p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.65; }
-
-    /* ── Preguntas ── */
-    .faq { display: flex; flex-direction: column; gap: 10px; }
-    .faq details { background: #fff; border: 1px solid var(--line); border-radius: 14px; transition: border-color .2s, box-shadow .2s; }
-    .faq details[open] { border-color: rgb(29 78 216 / .45); box-shadow: 0 18px 36px -26px rgb(10 26 58 / .5); }
-    .faq summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 22px; list-style: none; font-weight: 600; font-size: .96rem; cursor: pointer; }
-    .faq summary::-webkit-details-marker { display: none; }
-    .faq summary app-ico { color: var(--muted); transition: transform .3s var(--ease); } .faq details[open] summary app-ico { transform: rotate(180deg); color: var(--blue); }
-    .faq details p { margin: 0; padding: 0 22px 20px; color: var(--muted); font-size: .92rem; line-height: 1.7; }
-
-    /* ── Banda final ── */
-    .banda { margin-top: 84px; color: #fff; background: radial-gradient(70% 120% at 0% 0%, var(--navy-2), transparent 70%), var(--navy); }
-    .banda-in { max-width: 1180px; margin: 0 auto; padding: 56px 20px; display: flex; justify-content: space-between; align-items: center; gap: 28px; flex-wrap: wrap; }
-    .banda h2 { margin: 0 0 8px; color: #fff; } .banda p { margin: 0; color: #b4c0de; }
-    .banda-cta { display: flex; gap: 12px; flex-wrap: wrap; }
-
-    /* ── Pie ── */
-    .pie { position: relative; padding: 32px 20px 110px; color: #b4c0de; background: #071330; font-size: .86rem; }
-    .pie::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 33.34%, #f5f7fb 33.34% 66.67%, var(--red) 66.67%); }
-    .pie-in { max-width: 1180px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .pie-marca { display: flex; align-items: center; gap: 10px; } .pie b { color: #fff; font-size: 1rem; }
-
-    /* ── Pedido (carrito) ── */
-    .barra { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 12px; width: min(640px, calc(100% - 24px));
-      padding: 10px 12px 10px 20px; color: #fff; background: var(--navy); border-radius: 16px; box-shadow: 0 24px 48px -16px rgb(10 26 58 / .7), 0 0 0 1px rgb(255 255 255 / .08); animation: subir .4s var(--ease) both; }
-    @keyframes subir { from { opacity: 0; transform: translate(-50%, 20px); } to { opacity: 1; transform: translate(-50%, 0); } }
-    .b-info { flex: 1; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .9rem; } .b-info app-ico { color: var(--sky); }
-    .b-info i { width: 1px; height: 16px; background: rgb(255 255 255 / .25); }
-
-    /* ── Flotantes ── */
-    .fabs { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
-    .fab { display: inline-flex; align-items: center; gap: 9px; border: 0; cursor: pointer; font: inherit; font-size: .88rem; font-weight: 600; text-decoration: none; color: #fff; border-radius: 14px; transition: transform .3s cubic-bezier(.34, 1.4, .64, 1), opacity .3s, box-shadow .3s; }
-    .fab.up { justify-content: center; width: 46px; height: 46px; background: var(--navy); box-shadow: inset 0 -3px 0 var(--red), 0 12px 26px -10px rgb(10 26 58 / .7); opacity: 0; transform: translateY(16px) scale(.7); pointer-events: none; }
-    .fab.up.show { opacity: 1; transform: none; pointer-events: auto; } .fab.up:hover { transform: translateY(-3px); }
-    .fab.wa { height: 50px; padding: 0 20px 0 16px; background: linear-gradient(135deg, var(--blue), var(--blue-2)); box-shadow: 0 14px 30px -10px rgb(29 78 216 / .75); } .fab.wa:hover { transform: translateY(-3px); }
-    body:has(.barra) .fabs, :host:has(.barra) .fabs { bottom: 92px; }
-
-    /* ── Responsive ── */
-    @media (max-width: 1000px) {
-      .hero-in { grid-template-columns: 1fr; gap: 56px; padding: 52px 20px 72px; } .mock { margin: 0 auto; } .mk-toast { left: 8px; } .links { display: none; }
-      .paso::after { display: none; }
-    }
-    @media (max-width: 600px) {
-      .acciones .btn.ghost { display: none; } .seccion { padding-top: 64px; } .barra { padding-left: 14px; } .fab.wa span { display: none; } .fab.wa { width: 50px; padding: 0; justify-content: center; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-      .rv { opacity: 1; translate: none; }
-    }
-  `],
 })
 export class InicioPage implements OnInit, OnDestroy {
   private readonly api: PublicoService = inject(PublicoService);
@@ -772,20 +681,45 @@ export class InicioPage implements OnInit, OnDestroy {
   readonly tipo = this.carrito.tipo;
   readonly periodo = this.carrito.periodo;
   readonly sel = signal<string>('');
+
   readonly totalEstimado = computed<number>(() => {
     const d = this.datos();
     return d ? this.carrito.resumen(d).total : 0;
   });
+  /** Suma de los servicios agregados (pago único). */
+  readonly totalServicios = computed<number>(() => {
+    const ids = new Set(this.carrito.servicios());
+    return this.servicios()
+      .filter((s) => ids.has(s.id) && s.precio !== null)
+      .reduce((a, s) => a + (s.precio as number), 0);
+  });
+  /** El resto del total del carrito es la suscripción. */
+  readonly totalSuscripcion = computed<number>(() => Math.max(0, this.totalEstimado() - this.totalServicios()));
+
+  readonly popular: string = POPULAR;
+
+  readonly logo: string = LOGO;
+  /** Cada cinta repite su lista dos veces para que el bucle no tenga corte. */
+  readonly cintaA: Tira[] = [...CINTA_A, ...CINTA_A];
+  readonly cintaB: Tira[] = [...CINTA_B, ...CINTA_B];
+  readonly modosDef: { concepto: ModoPlan; label: string; desc: string }[] = [
+    { concepto: 'ver', label: 'Solo visualizar', desc: 'Buscas y revisas contrataciones y sus documentos.' },
+    { concepto: 'cotizar', label: 'Visualizar y cotizar', desc: 'Además las asignas y gestionas con tu equipo hasta cotizar.' },
+  ];
 
   /** Solo UI */
   readonly scrolled = signal<boolean>(false);
   readonly fab = signal<boolean>(false);
+  readonly menu = signal<boolean>(false);
 
-  readonly confianza = [
-    { i: 'shield', t: 'Accesos por rol' },
-    { i: 'bolt', t: 'Avisos en tiempo real' },
-    { i: 'lock', t: 'Pago en línea seguro' },
-  ];
+  /** Carrusel móvil */
+  readonly movil = signal<boolean>(false);
+  readonly idx = signal<number>(0);
+  /** Selección por paquete (solo plan y modalidad) y aviso cuando algo sale del pedido por falta de precio */
+  readonly estados = signal<Record<string, EstadoPaq>>({});
+  readonly avisoPrecio = signal<string>('');
+  private mq?: MediaQueryList;
+  private readonly onMq = (e: MediaQueryListEvent): void => { this.movil.set(e.matches); this.idx.set(0); };
 
   readonly ventajas = [
     { i: 'search', t: 'Contrataciones al día', d: 'Busca y filtra contrataciones del Estado con sus fechas y documentos, actualizadas automáticamente.' },
@@ -801,8 +735,9 @@ export class InicioPage implements OnInit, OnDestroy {
   ];
 
   readonly faq = [
-    { q: '¿Puedo contratar más de un paquete?', a: 'Sí. Puedes elegir varios paquetes, planes y servicios en un mismo pedido y pagarlos en un solo cobro.' },
+    { q: '¿Puedo contratar más de un paquete?', a: 'Sí. Puedes elegir varios paquetes, planes y servicios en un mismo pedido y pagarlos en un solo cobro. Todo el pedido comparte el mismo tipo de cuenta (Persona o Empresa) y el mismo periodo de pago.' },
     { q: '¿Qué diferencia hay entre "Solo visualizar" y "Visualizar y cotizar"?', a: 'Con "Solo visualizar" puedes buscar y revisar contrataciones y sus documentos. Con "Visualizar y cotizar" además puedes asignarlas y gestionarlas con tu equipo.' },
+    { q: '¿Qué son los servicios y se pagan aparte?', a: 'Son ayudas adicionales con su propio precio. Se agregan al pedido de forma opcional y no forman parte de la suscripción.' },
     { q: '¿Cómo recibo mi acceso?', a: 'Al confirmarse el pago te enviamos un correo con un enlace de un solo uso para crear tu clave. Tu usuario es el correo que registraste.' },
     { q: '¿Puedo agregar usuarios a mi empresa?', a: 'Sí. Cada plan para empresas incluye una cantidad de usuarios y puedes sumar usuarios adicionales cuando los necesites.' },
     { q: '¿Puedo mejorar o renovar mi plan después?', a: 'Sí. Desde "Mi cuenta" puedes renovar, pasar de visualizar a cotizar, agregar paquetes, servicios o usuarios.' },
@@ -816,17 +751,32 @@ export class InicioPage implements OnInit, OnDestroy {
   readonly inicial = computed<string>(() => this.nombre().charAt(0).toUpperCase());
 
   /** Los 3 paquetes; solo se muestran los que tienen algo en venta. */
-  readonly paquetes = computed<Paquete[]>(() =>
-    BASE.map((b) => ({
+  readonly paquetes = computed<Paquete[]>(() => {
+    const base: Paquete[] = BASE.map((b) => ({
       ...b,
       nombre: this.cfg(`paq_${b.id}_nombre`) || b.nombre,
       desc: this.cfg(`paq_${b.id}_desc`) || b.desc,
       planes: this.planes().filter((p) => p.modulos.length === 1 && p.modulos[0] === b.id),
       servicios: this.servicios().filter((s) => s.modulo === b.id),
-    })).filter((p) => p.planes.length || p.servicios.length));
+    })).filter((p) => p.planes.length || p.servicios.length);
+    const cb = this.combos();
+    if (!cb.length) return base;
+    return [...base, {
+      id: 'combos',
+      nombre: this.cfg('paq_combos_nombre') || 'Combos',
+      desc: this.cfg('paq_combos_desc') || 'Varios módulos en un solo plan',
+      icono: 'layers',
+      planes: cb,
+      servicios: [],
+    }];
+  });
 
+  /** Paquete abierto en el detalle: el elegido, si no el popular, si no el primero. */
   readonly actual = computed<Paquete | null>(() =>
-    this.paquetes().find((p) => p.id === this.sel()) ?? this.paquetes()[0] ?? null);
+    this.paquetes().find((p) => p.id === this.sel())
+    ?? this.paquetes().find((p) => p.id === this.popular)
+    ?? this.paquetes()[0]
+    ?? null);
 
   /** Planes que habilitan 2 o más módulos. */
   readonly combos = computed<PlanPub[]>(() => this.planes().filter((p) => p.modulos.length > 1));
@@ -834,14 +784,45 @@ export class InicioPage implements OnInit, OnDestroy {
   readonly generales = computed<ServicioPub[]>(() => this.servicios().filter((s) => !s.modulo));
   readonly hayPlanes = computed<boolean>(() => this.paquetes().length > 0 || this.combos().length > 0);
 
+  /** En celular el paquete popular va primero; el resto se desliza. */
+  readonly paquetesVista = computed<Paquete[]>(() => {
+    const l = this.paquetes();
+    if (!this.movil()) return l;
+    const pop = l.find((p) => p.id === this.popular);
+    return pop ? [pop, ...l.filter((p) => p !== pop)] : l;
+  });
+
+  /** Mayor ahorro (%) del pago anual frente al mensual para el tipo de cuenta elegido (etiqueta del selector). */
+  readonly ahorroMax = computed<number>(() => {
+    let max = 0;
+    for (const p of this.planes()) {
+      for (const concepto of ['ver', 'cotizar']) {
+        const m = this.monto(p, concepto, 'mensual');
+        const a = this.monto(p, concepto, 'anual');
+        if (m !== null && a !== null && m > 0 && a < m * 12) {
+          max = Math.max(max, Math.round((1 - a / (m * 12)) * 100));
+        }
+      }
+    }
+    return max;
+  });
+
   ngOnInit(): void {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      this.mq = window.matchMedia('(max-width: 720px)');
+      this.movil.set(this.mq.matches);
+      this.mq.addEventListener('change', this.onMq);
+    }
     this.cargarCatalogo();
     // Tiempo real: planes, precios, beneficios, servicios y textos cambian solos en la portada
     this.rt.iniciar();
     this.rt.cambios('catalogo').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.cargarCatalogo());
   }
 
-  ngOnDestroy(): void { this.rt.detener(); }
+  ngOnDestroy(): void {
+    this.mq?.removeEventListener('change', this.onMq);
+    this.rt.detener();
+  }
 
   private cargarCatalogo(): void {
     this.api.catalogo().subscribe({
@@ -856,11 +837,40 @@ export class InicioPage implements OnInit, OnDestroy {
     this.fab.set(y > 600);
   }
 
-  arriba(): void { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  arriba(): void {
+    this.menu.set(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   cfg(k: string): string { return this.datos()?.config[k] ?? ''; }
 
-  ir(id: string): void { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }); }
+  ir(id: string): void {
+    this.menu.set(false);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  /** Abre el detalle del paquete y baja hasta él. */
+  elegir(id: string): void {
+    this.sel.set(id);
+    setTimeout(() => this.ir('detalle'), 60);
+  }
+
+  /** Marca el punto del paquete que está visible en el carrusel. */
+  onCarrusel(el: HTMLElement): void {
+    const centro = el.scrollLeft + el.clientWidth / 2;
+    let mejor = 0;
+    let dist = Infinity;
+    Array.from(el.children).forEach((c, i) => {
+      const h = c as HTMLElement;
+      const d = Math.abs(h.offsetLeft + h.offsetWidth / 2 - centro);
+      if (d < dist) { dist = d; mejor = i; }
+    });
+    if (mejor !== this.idx()) this.idx.set(mejor);
+  }
+
+  irA(el: HTMLElement, i: number): void {
+    (el.children[i] as HTMLElement | undefined)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+  }
 
   grupos(items: ServicioPub[]): { categoria: string; items: ServicioPub[] }[] {
     const mapa = new Map<string, ServicioPub[]>();
@@ -872,34 +882,193 @@ export class InicioPage implements OnInit, OnDestroy {
     return 'S/ ' + n.toLocaleString('es-PE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
   }
 
-  private monto(p: PlanPub, concepto: string, periodo: string): number | null {
-    const f = p.precios.find((x) => x.tipo_cuenta === this.tipo() && x.concepto === concepto && x.periodo === periodo);
+  private monto(p: PlanPub, concepto: string, periodo: string, tipo: string = this.tipo()): number | null {
+    const f = p.precios.find((x) => x.tipo_cuenta === tipo && x.concepto === concepto && x.periodo === periodo);
     return f ? f.monto : null;
   }
 
-  lineasPrecio(p: PlanPub): Linea[] {
-    const out: Linea[] = [];
-    const defs: [string, string][] = [['ver', 'Solo visualizar'], ['cotizar', 'Visualizar y cotizar']];
-    for (const [concepto, label] of defs) {
-      const m = this.monto(p, concepto, this.periodo());
-      if (m === null) continue;
-      let nota = '';
-      if (this.periodo() === 'anual') {
-        nota = `≈ ${this.soles(m / 12)} al mes`;
-        const mensual = this.monto(p, concepto, 'mensual');
-        if (mensual !== null && mensual > 0 && m < mensual * 12) {
-          nota += ` · ahorras ${Math.round((1 - m / (mensual * 12)) * 100)}%`;
-        }
+  /** Texto "Persona con pago mensual" / "Empresa con pago anual" para avisos. */
+  combTxt(): string {
+    const quien = this.tipo() === 'empresa' ? 'Empresa' : 'Persona';
+    const cuando = this.periodo() === 'anual' ? 'pago anual' : 'pago mensual';
+    return `${quien} con ${cuando}`;
+  }
+
+  modoLabel(m: ModoPlan | null): string { return this.modosDef.find((d) => d.concepto === m)?.label ?? ''; }
+
+  /** Planes (y modalidad) que hay hoy en el pedido. Los servicios no cuentan. */
+  private planesEnPedido(): { plan: PlanPub; modo: ModoPlan }[] {
+    const out: { plan: PlanPub; modo: ModoPlan }[] = [];
+    for (const pl of this.planes()) {
+      for (const m of this.modosDef) {
+        if (this.carrito.enCarrito(pl.id, m.concepto)) out.push({ plan: pl, modo: m.concepto });
       }
-      out.push({ concepto, label, monto: m, nota });
     }
     return out;
   }
 
-  notasEmpresa(p: PlanPub): string[] {
+  /** Cantidad de planes (suscripciones) en el pedido. */
+  nPlanes(): number { return this.planesEnPedido().length; }
+
+  /** Plan de este paquete que está en el pedido (null si no hay). */
+  enPedido(p: Paquete): { plan: PlanPub; modo: ModoPlan } | null {
+    const ids = new Set(p.planes.map((x) => x.id));
+    return this.planesEnPedido().find((i) => ids.has(i.plan.id)) ?? null;
+  }
+
+  destacado(p: PlanPub): boolean { return !!(p as unknown as { destacado?: boolean }).destacado; }
+  sub(p: PlanPub): string { return (p as unknown as { subtitulo?: string }).subtitulo ?? ''; }
+
+  /** Selección de un paquete: solo plan y modalidad. */
+  st(id: string): EstadoPaq {
+    const e = this.estados()[id];
+    if (e) return e;
+    const p = this.paquetes().find((x) => x.id === id);
+    const it = p ? this.enPedido(p) : null;
+    return it ? { plan: it.plan.id, modo: it.modo } : ESTADO_INICIAL;
+  }
+
+  /** Cambia plan o modalidad. Si el paquete ya está en el pedido, el pedido se actualiza solo. */
+  setSt(id: string, parcial: Partial<EstadoPaq>): void {
+    const actual = this.st(id);
+    this.estados.update((e) => ({ ...e, [id]: { ...actual, ...parcial } }));
+    this.avisoPrecio.set('');
+    const p = this.paquetes().find((x) => x.id === id);
+    if (p && this.enPedido(p)) this.aplicar(p);
+  }
+
+  /** Plan elegido del paquete: el marcado, si no el recomendado con precio, si no el primero con precio. */
+  planSel(p: Paquete): PlanPub | null {
+    if (!p.planes.length) return null;
+    const s = this.st(p.id);
+    const elegido = p.planes.find((x) => x.id === s.plan);
+    if (elegido) return elegido;
+    return p.planes.find((x) => this.destacado(x) && x.precios.length)
+      ?? p.planes.find((x) => x.precios.length)
+      ?? p.planes[0];
+  }
+
+  /** Precio de una modalidad para el plan elegido, con el tipo de cuenta y periodo de TODO el pedido. */
+  precioCard(p: Paquete, concepto: string): PrecioCard | null {
+    const u = this.planSel(p);
+    if (!u) return null;
+    const m = this.monto(u, concepto, this.periodo(), this.tipo());
+    if (m === null) return null;
+    const anual = this.periodo() === 'anual';
+    return {
+      monto: m,
+      unidad: anual ? '/ año' : '/ mes',
+      equiv: anual ? `≈ ${this.soles(m / 12)} al mes` : '',
+    };
+  }
+
+  /** Modalidad que el cliente quiere (con precio vigente). Solo es selección interna. */
+  private modoQuerido(p: Paquete): ModoPlan | null {
+    const want = this.st(p.id).modo;
+    return want && this.precioCard(p, want) ? want : null;
+  }
+
+  /** Modalidad marcada = la que realmente está en el pedido. Si vacías el carrito, se desmarca sola. */
+  modoEf(p: Paquete): ModoPlan | null {
+    const m = this.modoQuerido(p);
+    const it = this.enPedido(p);
+    return m && it && it.modo === m && it.plan.id === this.planSel(p)?.id ? m : null;
+  }
+
+  /** Un click agrega la modalidad al pedido; otro click sobre la misma la quita. */
+  alternarModo(p: Paquete, concepto: ModoPlan): void {
+    const actual = this.st(p.id);
+    if (this.modoEf(p) === concepto) {
+      this.quitarDe(p);
+      this.estados.update((e) => ({ ...e, [p.id]: { ...actual, modo: '' } }));
+      return;
+    }
+    this.estados.update((e) => ({ ...e, [p.id]: { ...actual, modo: concepto } }));
+    this.avisoPrecio.set('');
+    this.aplicar(p);
+  }
+
+  /** ¿Alguna modalidad tiene precio para el tipo y periodo actuales? */
+  hayPrecio(p: Paquete): boolean {
+    return this.modosDef.some((m) => !!this.precioCard(p, m.concepto));
+  }
+
+  /** Deja en el pedido exactamente un plan y una modalidad de este paquete. */
+  private aplicar(p: Paquete): void {
+    const u = this.planSel(p);
+    const modo = this.modoQuerido(p);
+    if (!u || !modo) {
+      this.quitarDe(p);
+      this.avisoPrecio.set(`Quitamos ${u?.nombre ?? p.nombre} de tu pedido: no tiene precio para ${this.combTxt()}.`);
+      return;
+    }
+    const propios = new Set(p.planes.map((x) => x.id));
+    for (const i of this.planesEnPedido()) {
+      if (propios.has(i.plan.id) && !(i.plan.id === u.id && i.modo === modo)) this.carrito.alternarPlan(i.plan.id, i.modo);
+    }
+    if (!this.carrito.enCarrito(u.id, modo)) this.carrito.alternarPlan(u.id, modo);
+  }
+
+  agregarPaquete(p: Paquete): void {
+    this.avisoPrecio.set('');
+    this.aplicar(p);
+  }
+
+  /** Quita del pedido el plan de este paquete (los servicios no se tocan). */
+  quitarDe(p: Paquete): void {
+    const propios = new Set(p.planes.map((x) => x.id));
+    for (const i of this.planesEnPedido()) {
+      if (propios.has(i.plan.id)) this.carrito.alternarPlan(i.plan.id, i.modo);
+    }
+  }
+
+  /** Cambia tipo de cuenta y/o periodo de TODO el pedido. Quita lo que ya no tenga precio y avisa. */
+  cambiarCuenta(parcial: { tipo?: Tipo; periodo?: Periodo }): void {
+    if (parcial.tipo) this.carrito.tipo.set(parcial.tipo);
+    if (parcial.periodo) this.carrito.periodo.set(parcial.periodo);
+
+    const quitados: string[] = [];
+    for (const i of this.planesEnPedido()) {
+      if (this.monto(i.plan, i.modo, this.periodo(), this.tipo()) === null) {
+        this.carrito.alternarPlan(i.plan.id, i.modo);
+        quitados.push(`${i.plan.nombre} (${this.modoLabel(i.modo)})`);
+      }
+    }
+    this.avisoPrecio.set(
+      quitados.length
+        ? `Quitamos de tu pedido: ${quitados.join(', ')}. No tienen precio para ${this.combTxt()}.`
+        : '',
+    );
+  }
+
+  /** Texto "Desde ..." para paquetes que solo tienen servicios. */
+  desdePaquete(p: Paquete): string {
+    let min: number | null = null;
+    for (const pl of p.planes) {
+      for (const f of pl.precios) {
+        if (f.tipo_cuenta !== this.tipo() || f.periodo !== 'mensual') continue;
+        if (f.concepto !== 'ver' && f.concepto !== 'cotizar') continue;
+        if (min === null || f.monto < min) min = f.monto;
+      }
+    }
+    if (min !== null) return `Desde ${this.soles(min)} / mes`;
+    let minServ: number | null = null;
+    for (const s of p.servicios) {
+      if (s.precio !== null && (minServ === null || s.precio < minServ)) minServ = s.precio;
+    }
+    return minServ !== null ? `Desde ${this.soles(minServ)}` : 'Consulta precios';
+  }
+
+  notasEmpresa(p: PlanPub, tipo: string = this.tipo()): string[] {
     const n = [`Incluye ${p.usuarios_incluidos} ${p.usuarios_incluidos === 1 ? 'usuario' : 'usuarios'}`];
-    const extra = this.monto(p, 'usuario_extra', this.periodo());
-    if (extra !== null) n.push(`Usuario adicional: ${this.soles(extra)} por ${this.periodo() === 'anual' ? 'año' : 'mes'}`);
+    const mensual = this.monto(p, 'usuario_extra', 'mensual', tipo);
+    const anual = this.monto(p, 'usuario_extra', 'anual', tipo);
+    if (mensual !== null || anual !== null) {
+      const partes: string[] = [];
+      if (mensual !== null) partes.push(`${this.soles(mensual)} por mes`);
+      if (anual !== null) partes.push(`${this.soles(anual)} por año`);
+      n.push(`Usuario adicional: ${partes.join(' · ')}`);
+    }
     return n;
   }
 
@@ -922,20 +1091,9 @@ export class InicioPage implements OnInit, OnDestroy {
     return '';
   }
 
-  modosPlan(p: PlanPub): { modo: ModoPlan; label: string }[] {
-    const defs: { modo: ModoPlan; label: string }[] = [
-      { modo: 'ver', label: 'Solo visualizar' }, { modo: 'cotizar', label: 'Visualizar y cotizar' },
-    ];
-    return defs.filter((d) => this.monto(p, d.modo, this.periodo()) !== null);
-  }
-
-  enCarrito(p: PlanPub, modo: ModoPlan): boolean { return this.carrito.enCarrito(p.id, modo); }
-
-  alternarPlan(p: PlanPub, modo: ModoPlan): void { this.carrito.alternarPlan(p.id, modo); }
-
-  ctaPlan(p: PlanPub): string {
-    const quien = this.tipo() === 'empresa' ? 'empresa' : 'persona natural';
-    return this.contacto(`Hola, quiero contratar el ${p.nombre} (${quien}, ${this.periodo()}).`);
+  ctaPlan(p: PlanPub, tipo: string = this.tipo(), periodo: string = this.periodo()): string {
+    const quien = tipo === 'empresa' ? 'empresa' : 'persona natural';
+    return this.contacto(`Hola, quiero contratar el ${p.nombre} (${quien}, ${periodo}).`);
   }
 
   /** Para los botones de contacto general. */

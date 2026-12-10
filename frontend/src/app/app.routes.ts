@@ -130,6 +130,11 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/coti-menor/asignaciones/asignaciones.page').then((m) => m.AsignacionesPage),
           },
+          {
+            path: 'rnp',
+            canActivate: [titularGuard],
+            loadComponent: () => import('./features/coti-menor/rnp/rnp.page').then((m) => m.RnpPage),
+          },
         ],
       },
       {

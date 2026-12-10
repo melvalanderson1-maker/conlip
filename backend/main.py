@@ -13,20 +13,23 @@ from core.bootstrap import iniciar_auth
 from core.config import DEV, LAN_REGEX, ORIGENES
 from core.db import abrir_db
 from core.difusion import por_cambio
-from core.recordatorios import bucle as bucle_recordatorios
-from core.vencimientos import bucle as bucle_vencimientos
-from core.automatizaciones import bucle as bucle_automatizaciones
+
 from core.tiempo_real import gestor
+
+from core.procesos import lanzar
+
 from modules.auth.router import router as auth_router
 from modules.auth.doblefactor import router as doblefactor_router
-from modules.coti_menor.archivos import router as archivos_router
+from modules.coti_menor.archivos import router as archivos_menor_router
 from modules.coti_menor.asignaciones import router as asignaciones_router
 from modules.coti_menor.router import router as coti_menor_router
-from modules.coti_menor.scraper import bucle
+
+from modules.coti_menor.rnp import router as rnp_router
+
+from modules.coti_menor.cotizar import router as cotizar_router
 
 from modules.coti_mayor.router import router as coti_mayor_router
-from modules.coti_mayor.scraper import bucle as bucle_mayor, bucle_sync as bucle_sync_mayor
-from modules.coti_mayor.refresco import bucle_refresco as bucle_refresco_mayor
+
 
 from core.semillas import sembrar_catalogo
 from modules.agenda.admin import router as agenda_admin_router
@@ -48,7 +51,7 @@ from modules.crm.formularios import router_publico as formularios_publico_router
 from modules.crm.canales import router as canales_router
 from modules.crm.canales import router_callback as canales_callback_router
 from modules.crm.automatizaciones import router as automatizaciones_router
-from modules.crm.archivos import router as archivos_router
+from modules.crm.archivos import router as archivos_crm_router
 from modules.crm.archivos import router_publico as archivos_publico_router
 from modules.agenda.cliente import router as agenda_cliente_router
 from modules.agenda.integraciones import router as integraciones_router
@@ -75,19 +78,9 @@ async def lifespan(app: FastAPI):
     abrir_db().close()
     iniciar_auth()
     sembrar_catalogo()
-    threading.Thread(target=bucle_vencimientos, daemon=True).start()  # se activa o apaga desde el panel Avisos
-    if os.getenv("AUTOMATIZACIONES", "1") == "1":  # con AUTOMATIZACIONES=0 los flujos no avanzan
-        threading.Thread(target=bucle_automatizaciones, daemon=True, name="automatizaciones").start()
-    if os.getenv("RECORDATORIOS", "1") == "1":
-        threading.Thread(target=bucle_recordatorios, daemon=True).start()
-    if os.getenv("SCRAPER", "1") == "1":
-        threading.Thread(target=bucle, daemon=True).start()
-    if os.getenv("SCRAPER_MAYOR", "1") == "1":
-        threading.Thread(target=bucle_mayor, daemon=True, name="scraper-mayor").start()
-    if os.getenv("SYNC_MAYOR", "1") == "1":
-        threading.Thread(target=bucle_sync_mayor, daemon=True, name="sync-mayor").start()
-    if os.getenv("REFRESCO_MAYOR", "1") == "1":
-        threading.Thread(target=bucle_refresco_mayor, daemon=True, name="refresco-mayor").start()
+    # En producción WORKERS_EN_API va vacío: los bucles corren en sus propios procesos (worker.py).
+    # En tu PC puedes poner WORKERS_EN_API=menor,mayor,sync-mayor,refresco-mayor,vencimientos,automatizaciones,recordatorios
+    lanzar(os.getenv("WORKERS_EN_API", "").split(","))
     yield
 
 
@@ -104,7 +97,8 @@ async def cabeceras_seguridad(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers["Cache-Control"] = "no-store"
+    if not request.url.path.startswith("/api/archivo"):
+        resp.headers["Cache-Control"] = "no-store"
     if not request.url.path.startswith(("/api/archivo", "/api/aprende/media")):  # los PDF se muestran en iframe del frontend
         resp.headers["X-Frame-Options"] = "DENY"
     if not DEV:
@@ -178,11 +172,14 @@ app.include_router(auth_router)
 app.include_router(doblefactor_router)
 app.include_router(usuarios_router)
 app.include_router(coti_menor_router)
+app.include_router(rnp_router)
+
+app.include_router(cotizar_router)
 
 app.include_router(coti_mayor_router)
 
 app.include_router(asignaciones_router)
-app.include_router(archivos_router)
+app.include_router(archivos_menor_router)
 app.include_router(plataforma_router)
 app.include_router(catalogo_router)
 app.include_router(publico_router)
@@ -207,7 +204,7 @@ app.include_router(formularios_publico_router)
 app.include_router(canales_router)
 app.include_router(canales_callback_router)
 app.include_router(automatizaciones_router)
-app.include_router(archivos_router)
+app.include_router(archivos_crm_router) 
 app.include_router(archivos_publico_router)
 app.include_router(agenda_cliente_router)
 app.include_router(integraciones_router)

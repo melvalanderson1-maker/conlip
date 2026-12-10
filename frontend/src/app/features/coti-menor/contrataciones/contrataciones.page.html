@@ -1,158 +1,540 @@
+<app-menor-toast (cambio)="recargar(false)" />
 <main class="wrap">
-  <div class="chips">
-    @for (s of statsList(); track s.label) {
-      <div class="chip"><b>{{ s.value }}</b><span>{{ s.label }}</span></div>
-    }
-  </div>
 
-  <section class="filtros">
-    <div class="search">
-      <app-icon name="search" [size]="16" />
-      <input #qi placeholder="Buscar código, entidad o descripción…" (keyup.enter)="buscar(qi.value)" />
+  <!-- KPIs + selector de vista -->
+  <header class="top">
+    <div class="chips">
+      @for (s of statsList(); track s.label; let i = $index) {
+        <div class="chip k{{ i }}">
+          <span class="k-ico">
+            @switch (i) {
+              @case (0) { <app-icon name="folder" [size]="17" /> }
+              @case (1) { <app-icon name="star" [size]="17" /> }
+              @case (2) { <app-icon name="clock" [size]="17" /> }
+              @default { <app-icon name="tag" [size]="17" /> }
+            }
+          </span>
+          <div class="k-txt">
+            <span>{{ s.label }}</span>
+            <b>{{ s.value }}</b>
+          </div>
+        </div>
+      }
     </div>
-    <select #es (change)="setEstado(es.value)" aria-label="Estado">
-      <option value="2" selected>Vigentes</option>
-      <option value="3">En evaluación</option>
-      <option value="4">Culminados</option>
-      <option value="">Todos los estados</option>
-    </select>
-    <label class="chk">
-      <input type="checkbox" #rel (change)="setRelevante(rel.checked)" />
-      <app-icon name="star" [size]="14" /> Solo mis categorías
-    </label>
 
-    @if (auth.esSuperadmin()) {
-      <div class="sesion">
-        @if (sesion()?.activa) {
-          <span class="sesion-ok">● Sesión SEACE activa</span>
-        } @else {
-          <span class="sesion-off">● Sin sesión</span>
+    <div class="vista" role="group" aria-label="Tipo de vista">
+      <button type="button" [class.on]="vista() === 'grid'" (click)="setVista('grid')" aria-label="Vista en cuadrícula" title="Cuadrícula">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Cuadrícula</span>
+      </button>
+      <button type="button" [class.on]="vista() === 'tabla'" (click)="setVista('tabla')" aria-label="Vista en tabla" title="Tabla">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <span>Tabla</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Filtros (en móvil los secundarios se pliegan con el botón "Filtros") -->
+  <section class="filtros">
+    <input #ft id="f-mas" type="checkbox" class="f-toggle" aria-label="Mostrar u ocultar filtros" />
+
+    <div class="f-row">
+      <div class="search">
+        <app-icon name="search" [size]="17" />
+        <input #qi placeholder="Buscar código, entidad o descripción…" (keyup.enter)="buscar(qi.value)" />
+      </div>
+      <button class="btn primary" (click)="buscar(qi.value)">Buscar</button>
+
+      <label class="sw">
+        <input type="checkbox" #rel (change)="setRelevante(rel.checked)" />
+        <span class="track"></span>
+        <app-icon name="star" [size]="14" /> <span class="sw-t">Solo mis categorías</span>
+      </label>
+
+      <label for="f-mas" class="f-btn" role="button" tabindex="0" (keyup.enter)="ft.click()" (keyup.space)="ft.click()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+        Filtros
+        @if (filtrosActivos().length) { <span class="f-n">{{ filtrosActivos().length }}</span> }
+      </label>
+
+      @if (auth.esSuperadmin()) {
+        <div class="sesion">
+          @if (sesion()?.activa) {
+            <span class="sesion-ok"><i class="dot"></i> Sesión SEACE activa</span>
+          } @else {
+            <span class="sesion-off"><i class="dot"></i> Sin sesión</span>
+          }
+          <button type="button" class="btn-sesion" (click)="iniciarSesionErp()" [disabled]="iniciandoSesion()">
+            {{ iniciandoSesion() ? 'Iniciando… (hasta 30 s)' : 'Iniciar sesión con ERP' }}
+          </button>
+          @if (errorSesion()) {
+            <span class="sesion-error">{{ errorSesion() }}</span>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="f-extra">
+      <div class="f-row f-sec">
+        <div class="seg" role="group" aria-label="Estado">
+          @for (s of estados; track s.value) {
+            <button type="button" [class.on]="estado() === s.value" (click)="setEstado(s.value)">{{ s.label }}</button>
+          }
+        </div>
+        @if (estado() === '4') {
+          <div class="seg" role="group" aria-label="Resultado">
+            @for (r of resultados; track r.value) {
+              <button type="button" [class.on]="resultado() === r.value" (click)="setResultado(r.value)">{{ r.label }}</button>
+            }
+          </div>
         }
-        <button type="button" class="btn-sesion" (click)="iniciarSesionErp()" [disabled]="iniciandoSesion()">
-          {{ iniciandoSesion() ? 'Iniciando… (hasta 30 s)' : 'Iniciar sesión con ERP' }}
-        </button>
-        @if (errorSesion()) {
-          <span class="sesion-error">{{ errorSesion() }}</span>
+        <div class="tipos">
+          @for (t of tipos; track t.value) {
+            <button class="pill" [class.on]="objeto() === t.value" (click)="setObjeto(t.value)">{{ t.label }}</button>
+          }
+        </div>
+      </div>
+
+      @if (auth.puede('menor:cotizar')) {
+        <div class="cotbar">
+          <span class="cotbar-t">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
+            Cotizaciones
+          </span>
+
+          <div class="cseg" role="radiogroup" aria-label="Filtrar por cotización">
+            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === ''" [class.on]="cotFiltro() === ''" (click)="setCotFiltro('')">Todas</button>
+            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'borrador'" [class.on]="cotFiltro() === 'borrador'" (click)="setCotFiltro('borrador')"><i class="d"></i>Borradores</button>
+            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'enviada'" [class.on]="cotFiltro() === 'enviada'" (click)="setCotFiltro('enviada')"><i class="d v"></i>Cotizadas</button>
+          </div>
+
+          <label class="sw cmias" [class.off]="!cotFiltro()" [attr.title]="cotFiltro() ? 'Solo las que hizo o editó tu usuario' : 'Elige Borradores o Cotizadas para usar este filtro'">
+            <input type="checkbox" [checked]="soloMias()" [disabled]="!cotFiltro()" (change)="setSoloMias($any($event.target).checked)" />
+            <span class="track"></span> Solo mías
+          </label>
+
+          <button type="button" class="cot-sync" [class.gira]="sincronizando()" [disabled]="sincronizando()" (click)="sincronizar()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M3 21v-5h5M21 3v5h-5"/></svg>
+            {{ sincronizando() ? 'Sincronizando ' + (sync()?.pct ?? 0) + '%' : 'Sincronizar con SEACE' }}
+          </button>
+          <button type="button" class="cot-full" [disabled]="sincronizando()" (click)="sincronizar(true)"
+                  title="Revisa todas tus cotizaciones de los últimos 3 años. Tarda más; úsala solo si falta algo.">
+            Sincronización completa
+          </button>
+        </div>
+      }
+    </div>
+
+    @if (sync(); as s) {
+      <div class="syncp" [class.ok]="s.estado === 'ok'" [class.err]="s.estado === 'error'" role="status" aria-live="polite">
+        <span class="syncp-ico">
+          @if (s.estado === 'ok') {
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+          } @else if (s.estado === 'error') {
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+          } @else {
+            <i class="syncp-spin"></i>
+          }
+        </span>
+        <div class="syncp-txt">
+          <b>{{ s.estado === 'ok' ? '¡Sincronización completada!' : s.estado === 'error' ? 'No se pudo sincronizar' : 'Sincronizando con SEACE' }}</b>
+          <span>{{ s.mensaje }}</span>
+          @if (s.estado === 'corriendo') {
+            <div class="syncp-bar"><i [style.width.%]="s.pct"></i></div>
+            <small>
+              <span [class.hecho]="s.pct >= 3" [class.act]="s.fase === 'conectando'">Conectando</span> ›
+              <span [class.hecho]="s.fase === 'guardando'" [class.act]="s.fase === 'buscando'">Buscando</span> ›
+              <span [class.act]="s.fase === 'guardando'">Guardando</span> ›
+              <span>Listo</span>
+            </small>
+          }
+          @if (s.estado === 'ok') {
+            <div class="syncp-res">
+              <span><b>{{ s.encontradas }}</b> cotizaciones</span>
+              <span><b>{{ s.nuevas }}</b> nuevas</span>
+            </div>
+          }
+        </div>
+        @if (s.estado !== 'corriendo') {
+          <button type="button" class="syncp-x" (click)="cerrarSync()" aria-label="Cerrar aviso">✕</button>
         }
       </div>
     }
-    <button class="btn primary" (click)="buscar(qi.value)">Buscar</button>
-  </section>
 
-  <div class="tipos">
-    @for (t of tipos; track t.value) {
-      <button class="pill" [class.on]="objeto() === t.value" (click)="setObjeto(t.value)">{{ t.label }}</button>
+    @if (filtrosActivos().length) {
+      <div class="fchips" aria-label="Filtros activos">
+        <span class="fchips-t">Filtrando por</span>
+        @for (f of filtrosActivos(); track f.k) {
+          <span class="fchip">
+            <small>{{ f.label }}:</small> {{ f.valor }}
+            <button type="button" (click)="quitarFiltro(f.k)" [attr.aria-label]="'Quitar filtro ' + f.label">✕</button>
+          </span>
+        }
+        <button type="button" class="fclear" (click)="limpiarFiltros()">Quitar todos</button>
+      </div>
     }
-  </div>
+  </section>
 
   <div class="resumen">
     <span>Mostrando <b>{{ lista()?.items?.length ?? 0 }}</b> de <b>{{ (lista()?.total ?? 0).toLocaleString('es-PE') }}</b> contratos</span>
-    <span>Página {{ page() }} de {{ totalPages() }}</span>
+    <span>Página <b>{{ page() }}</b> de <b>{{ totalPages() }}</b></span>
   </div>
 
   @if (error()) {
     <p class="error"><app-icon name="alert" [size]="16" /> {{ error() }}</p>
   }
 
-  <div class="grid">
-    @for (c of lista()?.items ?? []; track c.id_contrato) {
-      @let e = est(c);
-      @let disp = disponible(c);
-      <article class="card" [class.disp]="disp" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
-        @if (disp) {
-          <div class="cinta"><app-icon name="cart" [size]="13" /> Disponible para cotizar</div>
-        }
-        <div class="body">
-          <div class="fila1">
-            <span class="codigo">{{ c.codigo }}</span>
+  <!-- ===== VISTA CUADRÍCULA ===== -->
+  @if (vista() === 'grid') {
+    <div class="grid">
+      @for (c of lista()?.items ?? []; track c.id_contrato) {
+        @let e = est(c);
+        @let disp = disponible(c);
+        <article class="card" [class.disp]="disp" [attr.data-obj]="c.objeto" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
+
+          <!-- Bloque superior -->
+          <div class="c-top">
             <span class="badge e{{ c.id_estado }}">{{ c.estado }}</span>
+            <span class="tile"><app-icon name="file" [size]="20" /></span>
+            <div class="c-id">
+              <div class="codigo" [title]="c.codigo">{{ c.codigo }}</div>
+              <span class="tipo" [title]="tipoLabel(c)">{{ tipoLabel(c) }}</span>
+            </div>
           </div>
-          <div class="tipo"><app-icon name="tag" [size]="13" /> {{ tipoLabel(c) }}</div>
-          <h3>{{ c.descripcion }}</h3>
-          <div class="ent"><app-icon name="building" [size]="14" /> <span>{{ c.entidad }}</span></div>
-          <div class="fechas">
-            <div><small><app-icon name="calendar" [size]="12" /> Inicio</small><span>{{ fecha(c.fec_ini_cot) }}</span></div>
-            <div><small><app-icon name="clock" [size]="12" /> Vencimiento</small><span>{{ fecha(c.fec_fin_cot) }}</span></div>
-          </div>
-          <div class="pie">
-            <div class="est {{ e.tipo }}"><small>{{ e.label }}</small><b>{{ e.valor }}</b></div>
-            @if (c.n_archivos != null) {
-              <span class="mini"><app-icon name="clip" [size]="13" /> {{ c.n_archivos }}</span>
+
+          <div class="c-body">
+            @if (c.resultado === 'ADJUDICADO' || c.resultado === 'DESIERTO' || c.resultado === 'MIXTO') {
+              <div class="src-line">
+                <span class="res" [class.res-des]="c.resultado === 'DESIERTO'">{{ c.resultado }}</span>
+              </div>
             }
-            <button class="ojo" aria-label="Ver detalle" (click)="abrir(c); $event.stopPropagation()">
-              <app-icon name="eye" [size]="16" />
-            </button>
+
+            <h3 [title]="c.descripcion">{{ c.descripcion }}</h3>
+
+            <div class="ent" [title]="c.entidad"><app-icon name="building" [size]="14" /> <span>{{ c.entidad }}</span></div>
+
+            @if (c.cot; as k) {
+              <div class="cot-tag" [class.env]="k.estado === 'enviada'">
+                <div class="cot-who" [title]="k.por ? k.por_nombre : 'Registrada en el portal SEACE'">
+                  <span class="cot-av a{{ tonoNombre(k.por_nombre) }}" [class.mia]="k.es_mia" [class.portal]="!k.por">
+                    @if (k.por) {
+                      {{ iniciales(k.por_nombre) }}
+                    } @else {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                    }
+                  </span>
+                  <small>{{ k.es_mia ? 'Tú' : (k.por ? primerNombre(k.por_nombre) : 'Portal') }}</small>
+                </div>
+                <div class="cot-info">
+                  <b class="cot-est"><i></i>{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
+                  @if (k.total > 0) {
+                    <span class="cot-monto">S/ {{ k.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+                  }
+                  <em>{{ hace(k.actualizado_en) }}</em>
+                </div>
+              </div>
+            }
+
+            @if (c.asig?.length) {
+              @let lista = c.asig ?? [];
+              <div class="asig-tag">
+                <span class="asig-t">Asignada a</span>
+                <div class="asig-av">
+                  @for (a of lista.slice(0, 3); track a.para_id) {
+                    <div class="asig-u" [title]="a.para_nombre + ' · ' + estadoNombre(a.estado)">
+                      <span class="cot-av a{{ tonoNombre(a.para_nombre) }}" [class.mia]="a.para_id === auth.usuario()?.id">
+                        {{ iniciales(a.para_nombre) }}
+                        <i class="asig-dot s-{{ a.estado }}"></i>
+                      </span>
+                      <small>{{ a.para_id === auth.usuario()?.id ? 'Tú' : primerNombre(a.para_nombre) }}</small>
+                    </div>
+                  }
+                  @if (lista.length > 3) { <span class="asig-mas">+{{ lista.length - 3 }}</span> }
+                </div>
+              </div>
+            }
+
+            <div class="dat">
+              @let ini = fechaPartes(c.fec_ini_cot);
+              @let fin = fechaPartes(c.fec_fin_cot);
+
+              <div class="dc">
+                <small>Inicio</small>
+                <b class="f">{{ ini.dia }}</b>
+                @if (ini.hora) { <em>{{ ini.hora }}</em> }
+              </div>
+              <div class="dc">
+                <small>Vence</small>
+                <b class="f">{{ fin.dia }}</b>
+                @if (fin.hora) { <em>{{ fin.hora }}</em> }
+              </div>
+              <div class="dc">
+                @if (e.label.toLowerCase().startsWith('inicia')) {
+                  <small>Inicia en</small>
+                  <b class="warn">{{ inicioEn(c.fec_ini_cot) }}</b>
+                } @else {
+                  <small>{{ e.label.toLowerCase().startsWith('queda') ? 'Cierra en' : e.label }}</small>
+                  <b class="{{ e.tipo }}">{{ e.valor }}</b>
+                }
+              </div>
+              <div class="dc">
+                <small>Archivos</small>
+                <b><app-icon name="clip" [size]="13" /> {{ c.n_archivos ?? conteoArch()[c.id_contrato] ?? '—' }}</b>
+              </div>
+            </div>
           </div>
-        </div>
-      </article>
-    } @empty {
-      @if (loading()) {
-        @for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="card skeleton"></div> }
-      } @else {
-        <p class="vacio"><app-icon name="folder" [size]="28" /> Sin resultados</p>
+
+          <div class="c-foot">
+            <span class="publicado" [title]="'Publicado: ' + fecha(c.fec_publica)">
+              <app-icon name="clock" [size]="13" /> Publicado {{ hace(c.fec_publica) }}
+            </span>
+            @if (disp) {
+              <button type="button" class="cta" (click)="cotizar(c); $event.stopPropagation()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
+                Cotizar
+              </button>
+            } @else {
+              <button type="button" class="cta ghost" (click)="abrir(c); $event.stopPropagation()">
+                <app-icon name="eye" [size]="14" /> Ver detalle
+              </button>
+            }
+          </div>
+        </article>
+      } @empty {
+        @if (loading()) {
+          @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) { <div class="card skeleton"></div> }
+        } @else {
+          <p class="vacio"><app-icon name="folder" [size]="28" /> Sin resultados</p>
+        }
       }
-    }
-  </div>
+    </div>
+  }
+
+  <!-- ===== VISTA TABLA ===== -->
+  @if (vista() === 'tabla') {
+    <div class="tabla-wrap">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Estado</th>
+            <th class="h-md">Tipo</th>
+            <th>Descripción</th>
+            <th class="h-lg">Entidad</th>
+            <th class="h-sm">Vencimiento</th>
+            <th>Restante</th>
+            <th class="h-md c">Arch.</th>
+            <th class="c"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of lista()?.items ?? []; track c.id_contrato) {
+            @let e = est(c);
+            @let disp = disponible(c);
+            <tr [class.disp]="disp" [attr.data-obj]="c.objeto" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
+              <td class="t-cod"><b>{{ c.codigo }}</b></td>
+              <td><span class="badge e{{ c.id_estado }}">{{ c.estado }}</span></td>
+              <td class="h-md"><span class="tipo-t">{{ tipoLabel(c) }}</span></td>
+              <td class="t-desc">
+                <span>{{ c.descripcion }}</span>
+                @if (c.cot; as k) {
+                  <div class="cot-tag" [class.env]="k.estado === 'enviada'">
+                    <div class="cot-who" [title]="k.por ? k.por_nombre : 'Registrada en el portal SEACE'">
+                      <span class="cot-av a{{ tonoNombre(k.por_nombre) }}" [class.mia]="k.es_mia" [class.portal]="!k.por">
+                        @if (k.por) {
+                          {{ iniciales(k.por_nombre) }}
+                        } @else {
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                        }
+                      </span>
+                      <small>{{ k.es_mia ? 'Tú' : (k.por ? primerNombre(k.por_nombre) : 'Portal') }}</small>
+                    </div>
+                    <div class="cot-info">
+                      <b class="cot-est"><i></i>{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
+                      @if (k.total > 0) {
+                        <span class="cot-monto">S/ {{ k.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+                      }
+                      <em>{{ hace(k.actualizado_en) }}</em>
+                    </div>
+                  </div>
+                }
+
+                @if (c.asig?.length) {
+                  @let lista = c.asig ?? [];
+                  <div class="asig-tag">
+                    <span class="asig-t">Asignada a</span>
+                    <div class="asig-av">
+                      @for (a of lista.slice(0, 3); track a.para_id) {
+                        <div class="asig-u" [title]="a.para_nombre + ' · ' + estadoNombre(a.estado)">
+                          <span class="cot-av a{{ tonoNombre(a.para_nombre) }}" [class.mia]="a.para_id === auth.usuario()?.id">
+                            {{ iniciales(a.para_nombre) }}
+                            <i class="asig-dot s-{{ a.estado }}"></i>
+                          </span>
+                          <small>{{ a.para_id === auth.usuario()?.id ? 'Tú' : primerNombre(a.para_nombre) }}</small>
+                        </div>
+                      }
+                      @if (lista.length > 3) { <span class="asig-mas">+{{ lista.length - 3 }}</span> }
+                    </div>
+                  </div>
+                }
+              </td>
+              <td class="h-lg t-ent"><span>{{ c.entidad }}</span></td>
+              <td class="h-sm t-fec">{{ fecha(c.fec_fin_cot) }}</td>
+              <td><span class="est-t {{ e.tipo }}">{{ e.valor }}</span></td>
+              <td class="h-md c">
+                @let na = c.n_archivos ?? conteoArch()[c.id_contrato];
+                @if (na != null) {
+                  <span class="mini"><app-icon name="clip" [size]="13" /> {{ na }}</span>
+                }
+              </td>
+              <td class="c t-act">
+                <div class="acts">
+                  @if (disp) {
+                    <button type="button" class="ojo cot" (click)="cotizar(c); $event.stopPropagation()">
+                      <span>Cotizar</span>
+                    </button>
+                  }
+                  <button type="button" class="ojo ico" aria-label="Ver detalle" title="Ver detalle" (click)="abrir(c); $event.stopPropagation()">
+                    <app-icon name="eye" [size]="15" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr class="t-vacio">
+              <td colspan="9">
+                @if (loading()) { Cargando contratos… } @else { <app-icon name="folder" [size]="20" /> Sin resultados }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
 
   <nav class="pag">
     <button class="btn" (click)="ir(-1)" [disabled]="page() <= 1"><app-icon name="left" [size]="16" /> Anterior</button>
-    <span>Página {{ page() }} de {{ totalPages() }}</span>
+    <span>Página <b>{{ page() }}</b> de <b>{{ totalPages() }}</b></span>
     <button class="btn" (click)="ir(1)" [disabled]="page() >= totalPages()">Siguiente <app-icon name="right" [size]="16" /></button>
   </nav>
 </main>
 
-<!-- Drawer de detalle -->
+<!-- ===== Drawer de detalle ===== -->
 @if (sel(); as d) {
   <div class="overlay" (click)="cerrar()">
     <aside class="panel" role="dialog" aria-modal="true" [attr.aria-label]="'Contrato ' + d.codigo" (click)="$event.stopPropagation()">
+      @let pub = fechaPartes(d.fec_publica);
+      @let ini = fechaPartes(d.fec_ini_cot);
+      @let fin = fechaPartes(d.fec_fin_cot);
+
       <header class="p-head">
-        <div>
-          <small class="p-eyebrow">Contrato</small>
-          <h2>{{ d.codigo }}</h2>
-          <span class="badge e{{ d.id_estado }}">{{ d.estado }}</span>
+        <span class="tile lg"><app-icon name="file" [size]="22" /></span>
+        <div class="p-id">
+          <div class="p-title">
+            <h2>{{ d.codigo }}</h2>
+            <span class="badge e{{ d.id_estado }}">{{ d.estado }}</span>
+          </div>
+          <div class="p-meta">
+            <span><small>Objeto</small><b>{{ d.objeto || '—' }}</b></span>
+            <span><small>Publicado</small><b>{{ pub.dia }} {{ pub.hora }}</b></span>
+            <span><small>Inicio</small><b>{{ ini.dia }} {{ ini.hora }}</b></span>
+            <span><small>Vence</small><b>{{ fin.dia }} {{ fin.hora }}</b></span>
+          </div>
+          <p class="p-ent"><app-icon name="building" [size]="14" /> {{ d.entidad }}</p>
         </div>
-        <button class="x" aria-label="Cerrar" (click)="cerrar()"><app-icon name="x" [size]="18" /></button>
+        <button class="x" aria-label="Cerrar (Esc)" (click)="cerrar()"><app-icon name="x" [size]="18" /></button>
       </header>
 
       <div class="p-body">
-        <p class="p-desc">{{ d.descripcion }}</p>
 
-        <dl class="datos">
-          <div><dt><app-icon name="building" [size]="14" /> Entidad</dt><dd>{{ d.entidad }}</dd></div>
-          <div><dt><app-icon name="tag" [size]="14" /> Objeto</dt><dd>{{ d.objeto }}</dd></div>
-          <div><dt><app-icon name="calendar" [size]="14" /> Publicado</dt><dd>{{ fecha(d.fec_publica) }}</dd></div>
-          <div><dt><app-icon name="calendar" [size]="14" /> Inicio</dt><dd>{{ fecha(d.fec_ini_cot) }}</dd></div>
-          <div><dt><app-icon name="clock" [size]="14" /> Vencimiento</dt><dd>{{ fecha(d.fec_fin_cot) }}</dd></div>
-        </dl>
+        <!-- Descripción -->
+        <section class="desc">
+          <h3 class="p-sec"><app-icon name="file" [size]="15" /> Descripción</h3>
+          <p class="p-desc">{{ d.descripcion }}</p>
+          @if (d.area_usuaria || d.tipo_invitacion) {
+            <div class="p-tags">
+              @if (d.area_usuaria) {
+                <span class="p-tag"><small>Área usuaria</small>{{ d.area_usuaria }}</span>
+              }
+              @if (d.tipo_invitacion) {
+                <span class="p-tag"><small>Tipo de invitación</small>{{ d.tipo_invitacion }}</span>
+              }
+            </div>
+          }
+        </section>
 
-@if (auth.puede('menor:cotizar')) {
+        <!-- Archivos -->
+        <section class="arch">
+          <h3 class="p-sec"><app-icon name="clip" [size]="15" /> Archivos
+            @if (d.archivos) { <span class="count">{{ d.archivos.length }}</span> }
+          </h3>
+
+          @if (d.archivos === undefined) {
+            <div class="sk-line"></div><div class="sk-line"></div>
+          } @else if (d.archivos.length === 0) {
+            <p class="muted">Este contrato no tiene archivos.</p>
+          } @else {
+            <ul class="files">
+              @for (a of d.archivos; track $index) {
+                <li>
+                  <button class="file" (click)="abrirArchivo(a)">
+                    <span class="f-ico"><app-icon name="file" [size]="16" /></span>
+                    <span class="f-name">{{ archivoNombre(a) }}</span>
+                    <app-icon name="eye" [size]="15" />
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        @if (auth.puede('menor:cotizar')) {
           <section class="asig">
-            <h3 class="p-sec"><app-icon name="cart" [size]="16" /> Asignación
+            <h3 class="p-sec">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+              Asignación
               @if (asigsContrato().length) { <span class="count">{{ asigsContrato().length }}</span> }
             </h3>
 
-            @for (a of asigsContrato(); track a.id) {
-              <p class="asig-item">
-                <b>{{ a.para_id === auth.usuario()?.id ? 'Tú' : a.para_nombre }}</b>
-                <span class="asig-est e-{{ a.estado }}">{{ estadoNombre(a.estado) }}</span>
-                <small>{{ a.por_id === a.para_id ? 'auto-asignada' : 'asignada por ' + a.por_nombre }}</small>
-              </p>
-            } @empty {
+            @if (asigsContrato().length) {
+              <div class="asig-list">
+                @for (a of asigsContrato(); track a.id) {
+                  <div class="asig-item">
+                    <span class="av sm t{{ tono(a.para_id) }}">{{ iniciales(a.para_nombre) }}</span>
+                    <div class="ai-txt">
+                      <b>{{ a.para_id === auth.usuario()?.id ? 'Tú' : a.para_nombre }}</b>
+                      <small>{{ a.por_id === a.para_id ? 'auto-asignada' : 'por ' + a.por_nombre }}</small>
+                    </div>
+                    <span class="asig-est e-{{ a.estado }}">{{ estadoNombre(a.estado) }}</span>
+                  </div>
+                }
+              </div>
+            } @else {
               <p class="muted">Aún no está asignada a nadie.</p>
             }
 
+            <div class="equipo" role="radiogroup" aria-label="Asignar a">
+              @for (m of equipo(); track m.id) {
+                <button type="button" class="miembro" role="radio"
+                        [class.on]="asigQuien() === '' + m.id"
+                        [attr.aria-checked]="asigQuien() === '' + m.id"
+                        [attr.title]="m.nombre"
+                        (click)="asigQuien.set(asigQuien() === '' + m.id ? '' : '' + m.id)">
+                  <span class="av t{{ tono(m.id) }}">
+                    {{ iniciales(m.nombre) }}
+                    <span class="chk-badge">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+                    </span>
+                  </span>
+                  <span class="m-name">{{ m.id === auth.usuario()?.id ? 'Yo' : m.nombre }}</span>
+                </button>
+              }
+            </div>
+
             <div class="asig-form">
-              <select aria-label="Asignar a" (change)="asigQuien.set($any($event.target).value)">
-                <option value="" [selected]="asigQuien() === ''">Asignar a…</option>
-                @for (m of equipo(); track m.id) {
-                  <option [value]="m.id" [selected]="asigQuien() === '' + m.id">
-                    {{ m.id === auth.usuario()?.id ? 'Yo (auto-asignarme)' : m.nombre }}
-                  </option>
-                }
-              </select>
               <input placeholder="Nota (opcional)" maxlength="300" [value]="asigNota()"
                      (input)="asigNota.set($any($event.target).value)" />
-              <button type="button" class="btn primary" [disabled]="asignando()" (click)="asignar()">
+              <button type="button" class="btn primary" [disabled]="asignando() || !asigQuien()" (click)="asignar()">
                 {{ asignando() ? 'Asignando…' : 'Asignar' }}
               </button>
             </div>
@@ -160,49 +542,118 @@
           </section>
         }
 
-        <h3 class="p-sec"><app-icon name="clip" [size]="16" /> Archivos
-          @if (d.archivos) { <span class="count">{{ d.archivos.length }}</span> }
-        </h3>
+        <!-- Cronograma -->
+        <section class="crono">
+          <h3 class="p-sec"><app-icon name="calendar" [size]="15" /> Cronograma de la contratación</h3>
+          @if (d.archivos === undefined) {
+            <div class="sk-line"></div><div class="sk-line"></div>
+          } @else if (d.cronograma?.length) {
+            <div class="tl" tabindex="0" aria-label="Línea de tiempo del cronograma">
+              <ol class="tl-track">
+                @for (e of d.cronograma; track $index) {
+                  @let st = estadoEtapa(e);
+                  @let ei = fechaPartes(e.inicio);
+                  @let ef = fechaPartes(e.fin);
+                  <li class="tl-item {{ st }}">
+                    <span class="tl-dot"></span>
+                    <b class="tl-tit" [title]="e.etapa">{{ e.etapa }}</b>
+                    <div class="tl-par">
+                      <span class="tl-d" [title]="fecha(e.inicio)">
+                        <small>Inicio</small>
+                        <strong>{{ ei.dia }}</strong>
+                        <em>{{ ei.hora }}</em>
+                      </span>
+                      <span class="tl-d" [title]="fecha(e.fin)">
+                        <small>Fin</small>
+                        <strong>{{ ef.dia }}</strong>
+                        <em>{{ ef.hora }}</em>
+                      </span>
+                    </div>
+                  </li>
+                }
+              </ol>
+            </div>
+          } @else {
+            <p class="muted">Sin cronograma disponible.</p>
+          }
+        </section>
 
-        @if (d.archivos === undefined) {
-          <div class="sk-line"></div><div class="sk-line"></div>
-        } @else if (d.archivos.length === 0) {
-          <p class="muted">Este contrato no tiene archivos.</p>
-        } @else {
-          <ul class="files">
-            @for (a of d.archivos; track $index) {
-              <li>
-                <button class="file" (click)="abrirArchivo(a)">
-                  <span class="f-ico"><app-icon name="file" [size]="18" /></span>
-                  <span class="f-name">{{ archivoNombre(a) }}</span>
-                  <app-icon name="eye" [size]="16" />
-                </button>
-              </li>
-            }
-          </ul>
-        }
+        <section class="items">
+          <h3 class="p-sec"><app-icon name="tag" [size]="15" /> Ítems registrados
+            @if (d.items?.length) { <span class="count">{{ d.items!.length }}</span> }
+            @if (d.items?.length) { <small class="hint">Pasa el cursor o haz clic en una fila para leer el texto completo</small> }
+          </h3>
+          @if (d.archivos === undefined) {
+            <div class="sk-line"></div>
+          } @else if (d.items?.length) {
+            <div class="tb-scroll">
+              <table class="mini-tabla">
+                <thead>
+                  <tr><th>N°</th><th>CUBSO</th><th>Descripción</th><th>Cant.</th><th>Unidad</th><th>Lugar</th>
+                    @if (d.id_estado !== 2) { <th>Resultado</th> }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (i of d.items; track i.n) {
+                    <tr class="it-row" [class.open]="itemAbierto() === i.n" (click)="toggleItem(i.n)">
+                      <td>{{ i.n }}</td>
+                      <td>{{ i.cubso }}</td>
+                      <td class="it-cell" [title]="i.descripcion + (i.detalle ? ' · ' + i.detalle : '')">
+                        <div class="it-txt">{{ i.descripcion }}@if (i.detalle) { <small class="it-det">{{ i.detalle }}</small> }</div>
+                      </td>
+                      <td>{{ i.cantidad }}</td>
+                      <td>{{ i.unidad }}</td>
+                      <td class="it-cell it-lugar" [title]="i.lugar"><div class="it-txt">{{ i.lugar }}</div></td>
+                      @if (d.id_estado !== 2) {
+                        <td>
+                          @if (i.resultado) {
+                            <span class="res" [class.res-des]="i.resultado.toUpperCase().startsWith('DESIERT')">{{ i.resultado }}</span>
+                            @if (i.razon_social) { <small class="it-det">{{ i.razon_social }}@if (i.ruc) { · RUC {{ i.ruc }} }</small> }
+                            @if (i.precio_total != null) { <small class="it-det"><b>{{ i.moneda || 'S/' }} {{ i.precio_total }}</b></small> }
+                          } @else {
+                            <span class="muted">Sin resultado aún</span>
+                          }
+                        </td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="muted">Sin ítems registrados.</p>
+          }
+        </section>
       </div>
     </aside>
   </div>
 }
 
-<!-- Modal de documento (encima del drawer) -->
+<!-- ===== Modal de documento (encima del drawer) ===== -->
 @if (visor(); as v) {
   <div class="visor-bg" (click)="cerrarVisor()">
     <div class="visor" role="dialog" aria-modal="true" [attr.aria-label]="v.nombre" (click)="$event.stopPropagation()">
       <header class="v-head">
-        <span class="f-ico"><app-icon name="file" [size]="18" /></span>
+        <span class="f-ico"><app-icon name="file" [size]="16" /></span>
         <h4 [title]="v.nombre">{{ v.nombre }}</h4>
         <a class="icon-btn" [href]="v.url" target="_blank" rel="noopener" aria-label="Abrir en pestaña nueva"><app-icon name="external" [size]="16" /></a>
-        <a class="icon-btn" [href]="v.url" [attr.download]="v.nombre" aria-label="Descargar"><app-icon name="download" [size]="16" /></a>
         <button class="icon-btn" aria-label="Cerrar (Esc)" (click)="cerrarVisor()"><app-icon name="x" [size]="18" /></button>
       </header>
 
       <div class="v-body">
+        @if (visorCargando()) {
+          <div class="v-loader" role="status" aria-live="polite">
+            <span class="ring"></span>
+            <b>Abriendo documento…</b>
+            <small class="ld-name">{{ v.nombre }}</small>
+            <span class="bar"><i></i></span>
+          </div>
+        }
+
         @if (v.tipo === 'pdf' && visorUrl(); as u) {
-          <iframe [src]="u" [title]="v.nombre"></iframe>
+          <iframe [src]="u" [title]="v.nombre" (load)="finCargaVisor()"></iframe>
         } @else if (v.tipo === 'imagen') {
-          <img [src]="v.url" [alt]="v.nombre" />
+          <img [src]="v.url" [alt]="v.nombre" (load)="finCargaVisor()" (error)="finCargaVisor()" />
         } @else {
           <div class="v-fallback">
             <app-icon name="file" [size]="40" />
@@ -211,6 +662,23 @@
           </div>
         }
       </div>
+    </div>
+  </div>
+}
+
+
+@if (cotizando(); as cz) {
+  <app-cotizar-modal [contrato]="cz" (cerrar)="cerrarCotizar()"/>
+}
+
+<!-- ===== Loader de descarga (Word, Excel, etc.) ===== -->
+@if (descargando()) {
+  <div class="ld-bg" role="status" aria-live="polite">
+    <div class="ld">
+      <span class="ring"></span>
+      <b>Preparando descarga…</b>
+      <small class="ld-name">{{ descargando() }}</small>
+      <span class="bar"><i></i></span>
     </div>
   </div>
 }

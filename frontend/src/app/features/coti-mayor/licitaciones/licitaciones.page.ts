@@ -37,7 +37,7 @@ const PAGE_SIZE = 24;
   selector: 'app-licitaciones',
   imports: [IconComponent],
   templateUrl: './licitaciones.page.html',
-  styleUrls: ['../../coti-menor/contrataciones/contrataciones.page.css', './licitaciones.page.css'],
+  styleUrl: './licitaciones.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'onEscape()' },
 })
@@ -47,6 +47,8 @@ export class LicitacionesPage {
   private readonly sanitizer: DomSanitizer = inject(DomSanitizer);
   readonly visor = signal<Visor | null>(null);
   readonly abriendoDoc = signal<number | null>(null);
+    readonly visorCargando = signal<boolean>(false);
+  private visorT0 = 0;
   readonly errorDoc = signal<string>('');
  readonly cargandoNombre = signal<string>('');
   private docSub: Subscription | null = null;
@@ -129,6 +131,7 @@ export class LicitacionesPage {
     { label: 'Concluidas', value: 'concluido' },
     { label: 'Por verificar', value: 'sin_estado' },
   ];
+  readonly vista = signal<'grid' | 'tabla'>('grid');
   readonly lista = signal<ListaP | null>(null);
   readonly stats = signal<StatsP | null>(null);
   readonly page = signal<number>(1);
@@ -327,6 +330,7 @@ export class LicitacionesPage {
   }
 
   setTab(t: TabId): void { this.tab.set(t); }
+  setVista(v: 'grid' | 'tabla'): void { this.vista.set(v); }
 
   actualizando(): boolean {
     const e = this.postores()?.estado;
@@ -533,6 +537,8 @@ export class LicitacionesPage {
             const r = await this.analizar(blob, nombre);
             this.cerrarVisor();
             if (r.formato) this.fmtReal.update((m) => ({ ...m, [`${p.ocid}:${i}`]: r.formato }));
+            this.visorT0 = Date.now();
+            this.visorCargando.set(r.tipo !== 'otro');
             this.visor.set({ nombre: r.nombre, url: URL.createObjectURL(r.blob), tipo: r.tipo, formato: r.formato });
           } finally {
             this.abriendoDoc.set(null);
@@ -560,7 +566,13 @@ export class LicitacionesPage {
     this.abriendoDoc.set(null);
   }
 
+  finCargaVisor(): void {
+    const falta = Math.max(0, 700 - (Date.now() - this.visorT0));
+    setTimeout(() => this.visorCargando.set(false), falta);
+  }
+
   cerrarVisor(): void {
+    this.visorCargando.set(false);
     const v = this.visor();
     if (v) URL.revokeObjectURL(v.url);
     this.visor.set(null);
@@ -678,6 +690,8 @@ export class LicitacionesPage {
           try {
             const r = await this.analizar(blob, nombre);
             this.cerrarVisor();
+            this.visorT0 = Date.now();
+            this.visorCargando.set(r.tipo !== 'otro');
             this.visor.set({ nombre: r.nombre, url: URL.createObjectURL(r.blob), tipo: r.tipo, formato: r.formato });
           } finally {
             this.abriendoDoc.set(null);

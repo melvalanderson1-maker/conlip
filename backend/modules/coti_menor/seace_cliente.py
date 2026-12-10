@@ -19,7 +19,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 
 from curl_cffi import requests as cffi_requests
-from modules.coti_menor.seace_auth import sesion
+from modules.coti_menor.sesion_db import sesion
 
 logger = logging.getLogger("seace_cliente")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -32,9 +32,9 @@ REFERER = "https://prod6.seace.gob.pe/buscador-publico/contrataciones"
 
 RUTA_BUSCADOR = "buscadorpublico/contrataciones/buscador"
 # Rutas con sesión iniciada. Tipo 1 = Anexo de la contratación, 2 = Oferta económica/formatos
-RUTA_ARCHIVOS = "archivo/archivos/listar-archivos-contrato/{id_contrato}/{tipo}"
+RUTA_ARCHIVOS = "archivo/archivos-publico/listar-archivos-contrato/{id_contrato}/{tipo}"
 TIPOS_ARCHIVO = (1, 2)
-RUTA_DETALLE = "contratacion/contrataciones/listar-completo?id_contrato={id}"
+RUTA_DETALLE = "buscadorpublico/contrataciones/listar-completo?id_contrato={id}"
 
 ESTADO_VIGENTE = 2
 ESTADO_EVALUACION = 3
@@ -48,7 +48,7 @@ RECHEQUEO_MIN = {ESTADO_VIGENTE: 30, ESTADO_EVALUACION: 12 * 60}
 GRACIA_MIN = 5                       # minutos extra después de fecFinCotizacion antes de consultar
 
 # Topes por ciclo (protegen la IP). Cada request ya espera 3-7 s.
-MAX_VERIFICACIONES_POR_CICLO = 15
+MAX_VERIFICACIONES_POR_CICLO = 40
 MAX_ENRIQUECER_POR_CICLO = 20
 
 # Solo a los "relevantes" se les pide la lista de archivos. [] = todos.
@@ -60,7 +60,10 @@ PALABRAS_INTERES = [
     "ACEITE", "MATERIAL DE LIMPIEZA", "UTILES DE ASEO",
 ]
 
-RECONCILIAR_CADA_HORAS = 2
+RECONCILIAR_CADA_HORAS = 1
+POLL_NUEVOS_SEG = (45, 90)        # revisa la página 1 de vigentes cada 45-90 s
+VERIFICAR_CADA_SEG = (150, 210)   # barrido de vencidos cada 2.5-3.5 min
+DIAS_MARGEN_BULK = 3              # solo se reclasifica en masa lo vencido hace más de 3 días
 
 FMT = "%Y-%m-%d %H:%M:%S"
 PERU = timezone(timedelta(hours=-5))
@@ -206,8 +209,12 @@ class SeaceClient:
 
                 if resp.status_code in (403, 429) or resp.status_code >= 500:
                     ra = resp.headers.get("Retry-After")
-                    espera = (int(ra) + random.uniform(1, 5)) if ra and ra.isdigit() \
-                        else 60 * (2 ** n) + random.uniform(0, 20)
+                    if ra and ra.isdigit():
+                        espera = int(ra) + random.uniform(1, 5)
+                    elif resp.status_code in (403, 429):
+                        espera = 60 * (2 ** n) + random.uniform(0, 20)
+                    else:
+                        espera = 5 * (n + 1) + random.uniform(0, 3)   # 5xx: espera corta, no bloquea el lock
                     logger.warning(f"SEACE {resp.status_code}. Espero {espera:.0f}s ({n + 1}/{intentos})")
                     if resp.status_code == 403:
                         self._nueva_sesion()
@@ -217,8 +224,8 @@ class SeaceClient:
                 resp.raise_for_status()
             raise RuntimeError(f"SEACE: agotados {intentos} intentos en {ruta}")
 
-    def get_json(self, ruta, params=None):
-        resp = self._pedir(ruta, params)
+    def get_json(self, ruta, params=None, intentos=5):
+        resp = self._pedir(ruta, params, intentos=intentos)
         return resp.json() if resp is not None else None
 
     def get_bytes(self, ruta):
@@ -251,14 +258,47 @@ def extraer_lista(data) -> list[dict]:
     return []
 
 
-def listar_archivos(client, id_contrato) -> list[dict]:
+def listar_archivos(client, id_contrato, intentos=5) -> list[dict]:
     todos = []
     for tipo in TIPOS_ARCHIVO:
-        todos += extraer_lista(client.get_json(RUTA_ARCHIVOS.format(id_contrato=id_contrato, tipo=tipo)))
+        todos += extraer_lista(client.get_json(
+            RUTA_ARCHIVOS.format(id_contrato=id_contrato, tipo=tipo), intentos=intentos))
     return todos
 
 
 from core.db import abrir_db  # noqa: E402
+
+
+_tabla_ev_ok = False
+
+
+def asegurar_tabla_eventos(con) -> None:
+    global _tabla_ev_ok
+    if _tabla_ev_ok:
+        return
+    con.execute("""CREATE TABLE IF NOT EXISTS menor_eventos (
+                     id BIGSERIAL PRIMARY KEY, creado_en TIMESTAMPTZ DEFAULT now(),
+                     tipo TEXT, cantidad INT, detalle TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_menor_eventos_fecha ON menor_eventos(creado_en)")
+    _tabla_ev_ok = True
+
+
+def emitir_evento(tipo: str, cantidad: int = 1, detalle: str | None = None) -> None:
+    """tipo: 'nuevos' | 'evaluacion' | 'culminado'. Lo lee la API para el aviso flotante."""
+    if cantidad <= 0:
+        return
+    try:
+        con = abrir_db()
+        try:
+            asegurar_tabla_eventos(con)
+            con.execute("INSERT INTO menor_eventos (tipo, cantidad, detalle) VALUES (?,?,?)",
+                        (tipo, cantidad, (detalle or "")[:200] or None))
+            if random.random() < 0.01:
+                con.execute("DELETE FROM menor_eventos WHERE creado_en < now() - interval '2 days'")
+        finally:
+            con.close()
+    except Exception as e:
+        logger.warning(f"No se pudo emitir evento: {e}")
 
 def insertar_si_nuevo(con, it: dict) -> dict | None:
     """Si es nuevo: lo inserta y devuelve la fila.
@@ -303,20 +343,26 @@ def insertar_si_nuevo(con, it: dict) -> dict | None:
 # Hooks: AQUÍ conectas con tu sistema
 # ------------------------------------------------------------------
 def procesar_nuevos(nuevos: list[dict]):
+    emitir_evento("nuevos", len(nuevos), ", ".join(f["codigo"] for f in nuevos[:3]))
     for f in nuevos:
         logger.info(f"NUEVO VIGENTE {f['codigo']} | {f['entidad']} | {f['descripcion'][:90]} | cierra {f['fec_fin_cot']}")
 
 
 def al_cambiar_estado(fila: dict, estado_anterior: str, estado_nuevo: str):
+    n = normalizar(estado_nuevo)
+    if "EVALUACION" in n:
+        emitir_evento("evaluacion", 1, fila["codigo"])
+    elif "CULMINADO" in n:
+        emitir_evento("culminado", 1, fila["codigo"])
     logger.info(f"CAMBIO DE ESTADO {fila['codigo']}: {estado_anterior} -> {estado_nuevo}")
 
 
 # ------------------------------------------------------------------
 # 1) Vigentes
 # ------------------------------------------------------------------
-def descargar_vigentes(client, con, max_paginas=200):
+def descargar_vigentes(client, con, max_paginas=200, anio=None):
     """Baja todos los vigentes del año. Devuelve (ids_vistos, filas_nuevas)."""
-    anio = ahora_peru().year
+    anio = anio or ahora_peru().year
     vistos, nuevos = set(), []
     for pagina in range(1, max_paginas + 1):
         registros = extraer_lista(client.buscar(anio, ESTADO_VIGENTE, pagina))
@@ -357,7 +403,7 @@ def vigentes_nuevos(client, con, max_paginas=5) -> list[dict]:
 # ------------------------------------------------------------------
 def consultar_estado(client, f) -> tuple[int, str] | None:
     if RUTA_DETALLE:
-        d = client.get_json(RUTA_DETALLE.format(id=f["id_contrato"]))
+        d = client.get_json(RUTA_DETALLE.format(id=f["id_contrato"]), intentos=2)
         p = (d or {}).get("uitContratoCompletoProjection") or {}
         if p.get("idEstadoContrato") is not None:
             return p["idEstadoContrato"], p.get("nomEstadoContrato")
@@ -369,18 +415,36 @@ def consultar_estado(client, f) -> tuple[int, str] | None:
     return None
 
 
+def resultado_de(detalle: dict | None) -> str | None:
+    """ADJUDICADO / DESIERTO / MIXTO a partir de los ítems; None si no hay resultado."""
+    items = (detalle or {}).get("uitContratoItemProjectionList") or []
+    est = {normalizar(i.get("nomEstadoCotiza") or "") for i in items} - {""}
+    if not est:
+        return None
+    adj = any(e.startswith("ADJUDIC") for e in est)
+    des = any(e.startswith("DESIERT") for e in est)
+    if adj and des:
+        return "MIXTO"
+    if adj:
+        return "ADJUDICADO"
+    if des:
+        return "DESIERTO"
+    return sorted(est)[0]
+
+
 def pendientes_de_verificar(con, max_n: int) -> list[dict]:
     ahora = ahora_peru()
     limite_vencido = (ahora - timedelta(minutes=GRACIA_MIN)).strftime(FMT)
     filas = con.execute(
-        "SELECT * FROM contratos WHERE id_estado IN (?,?) "
+        "SELECT id_contrato, codigo, anio, estado, id_estado, fec_fin_cot, ultima_verificacion "
+        "FROM contratos WHERE id_estado IN (?,?) "
         "ORDER BY COALESCE(ultima_verificacion,'') ASC, fec_fin_cot ASC",
         (ESTADO_VIGENTE, ESTADO_EVALUACION),
     ).fetchall()
     salida = []
     for f in filas:
         if f["id_estado"] == ESTADO_VIGENTE:
-            if not f["fec_fin_cot"] or f["fec_fin_cot"] > limite_vencido:
+            if f["fec_fin_cot"] and f["fec_fin_cot"] > limite_vencido:
                 continue  # aún no vence: 0 requests
         corte = (ahora - timedelta(minutes=RECHEQUEO_MIN[f["id_estado"]])).strftime(FMT)
         if f["ultima_verificacion"] and f["ultima_verificacion"] > corte:
@@ -389,7 +453,6 @@ def pendientes_de_verificar(con, max_n: int) -> list[dict]:
         if len(salida) >= max_n:
             break
     return salida
-
 
 def verificar_filas(client, con, filas: list[dict]):
     for f in filas:
@@ -410,8 +473,8 @@ def verificar_filas(client, con, filas: list[dict]):
             id_est, nom = res
             if id_est != f["id_estado"]:
                 con.execute(
-                    "UPDATE contratos SET id_estado=?, estado=?, estado_cambio_en=?, ultima_verificacion=? "
-                    "WHERE id_contrato=?",
+                    "UPDATE contratos SET id_estado=?, estado=?, estado_cambio_en=?, ultima_verificacion=?, "
+                    "detalle_json=NULL, resultado=NULL WHERE id_contrato=?",
                     (id_est, nom, ahora, ahora, f["id_contrato"]),
                 )
                 al_cambiar_estado(f, f["estado"], nom)
@@ -455,35 +518,147 @@ def enriquecer_pendientes(client, con, max_n=MAX_ENRIQUECER_POR_CICLO):
         logger.info(f"Enriquecido {f['codigo']}: {len(archivos)} archivo(s)")
 
 
+
+def resultados_pendientes(client, con, max_n=40):
+    limite = (ahora_peru() - timedelta(days=2)).strftime(FMT)
+    hace30 = (ahora_peru() - timedelta(minutes=30)).strftime(FMT)
+    filas = con.execute(
+        "SELECT id_contrato, codigo FROM contratos "
+        "WHERE id_estado=? AND (resultado IS NULL "
+        "   OR (resultado='SIN_RESULTADO' AND estado_cambio_en > ? "
+        "       AND (ultima_verificacion IS NULL OR ultima_verificacion < ?))) "
+        "ORDER BY fec_fin_cot DESC LIMIT ?",
+        (ESTADO_CULMINADO, limite, hace30, max_n),
+    ).fetchall()
+    ok = 0
+    for f in filas:
+        try:
+            d = client.get_json(RUTA_DETALLE.format(id=f["id_contrato"]), intentos=2)
+        except RuntimeError:
+            break
+        except Exception as e:
+            logger.warning(f"Resultado de {f['codigo']}: {e}")
+            continue
+        res = resultado_de(d)
+        con.execute(
+            "UPDATE contratos SET resultado=?, detalle_json=?, ultima_verificacion=? WHERE id_contrato=?",
+            (res or "SIN_RESULTADO", json.dumps(d, ensure_ascii=False) if d else None,
+             ahora_peru().strftime(FMT), f["id_contrato"]))
+        con.commit()
+        ok += 1
+    if ok:
+        logger.info(f"Resultados guardados: {ok}")
+
 # ------------------------------------------------------------------
 # 4) Reconciliación diaria
 # ------------------------------------------------------------------
+def anios_a_sincronizar() -> list[int]:
+    y = ahora_peru().year
+    return [y, y - 1]   # cubre publicaciones de fin de año
+
+
+def ids_por_estado(client, estado: int, anio: int, max_paginas: int = 300) -> dict:
+    """Todos los idContrato de un estado/año -> {id: nombre_estado}. Solo lee, no escribe."""
+    out = {}
+    for pagina in range(1, max_paginas + 1):
+        registros = extraer_lista(client.buscar(anio, estado, pagina))
+        if not registros:
+            break
+        for it in registros:
+            out[it["idContrato"]] = it.get("nomEstadoContrato")
+    return out
+
+
+def _marcar(con, ids: list, id_estado: int, nombre: str, ts: str):
+    for i in range(0, len(ids), 500):
+        parte = ids[i:i + 500]
+        marcas = ",".join("?" * len(parte))
+        con.execute(
+            f"UPDATE contratos SET id_estado=?, estado=?, estado_cambio_en=?, ultima_verificacion=?, "
+            f"detalle_json=NULL, resultado=NULL "
+            f"WHERE id_contrato IN ({marcas}) AND id_estado=?",
+            [id_estado, nombre, ts, ts, *parte, ESTADO_VIGENTE],
+        )
+    con.commit()
+    emitir_evento("evaluacion" if id_estado == ESTADO_EVALUACION else "culminado", len(ids))
+
+
 def reconciliar(client, con):
-    logger.info("Reconciliación diaria: bajando todos los vigentes...")
-    vistos, nuevos = descargar_vigentes(client, con)
+    """Foto completa del portal vs. tu base. Deja tus 'Vigente' iguales a los del portal."""
+    logger.info("Reconciliación: foto completa de vigentes...")
+    vistos, nuevos = set(), []
+    for anio in anios_a_sincronizar():
+        v, n = descargar_vigentes(client, con, anio=anio)   # si falla algo, lanza y NO se toca nada
+        vistos |= v
+        nuevos += n
     if nuevos:
         procesar_nuevos(nuevos)
-    filas = con.execute("SELECT * FROM contratos WHERE id_estado=?", (ESTADO_VIGENTE,)).fetchall()
-    desaparecidos = [dict(f) for f in filas if f["id_contrato"] not in vistos]
-    logger.info(f"Reconciliación: {len(desaparecidos)} vigentes de la base ya no aparecen; se verifican")
-    verificar_filas(client, con, desaparecidos[:60])
+    if not vistos:
+        logger.error("Reconciliación abortada: SEACE devolvió 0 vigentes (¿bloqueo?). No se modifica nada.")
+        return
 
+    en_eval = {}
+    for anio in anios_a_sincronizar():
+        en_eval.update(ids_por_estado(client, ESTADO_EVALUACION, anio))
+
+    ahora = ahora_peru()
+    ts = ahora.strftime(FMT)
+    t_vencido = (ahora - timedelta(minutes=GRACIA_MIN)).strftime(FMT)
+    t_bulk = (ahora - timedelta(days=DIAS_MARGEN_BULK)).strftime(FMT)
+
+    filas = [dict(f) for f in con.execute(
+        "SELECT id_contrato, codigo, anio, estado, id_estado, fec_fin_cot "
+        "FROM contratos WHERE id_estado=?", (ESTADO_VIGENTE,)).fetchall()]
+    ausentes = [f for f in filas if f["id_contrato"] not in vistos]
+
+    # Guarda de seguridad: si faltan muchos que TODAVÍA están en plazo, la foto salió incompleta
+    en_plazo = [f for f in filas if f["fec_fin_cot"] and f["fec_fin_cot"] > t_vencido]
+    faltan = [f for f in en_plazo if f["id_contrato"] not in vistos]
+    if faltan and len(faltan) > 0.05 * len(en_plazo) + 5:
+        logger.error(f"Reconciliación abortada: {len(faltan)} de {len(en_plazo)} vigentes en plazo "
+                     f"no aparecieron (foto incompleta). No se reclasifica nada.")
+        return
+
+    r = con.execute("SELECT estado FROM contratos WHERE id_estado=? AND estado IS NOT NULL LIMIT 1",
+                    (ESTADO_CULMINADO,)).fetchone()
+    nom_culm = r[0] if r else "Culminado"
+    nom_eval = next((v for v in en_eval.values() if v), "En Evaluación")
+
+    a_eval = [f["id_contrato"] for f in ausentes
+              if f["fec_fin_cot"] and f["fec_fin_cot"] <= t_vencido and f["id_contrato"] in en_eval]
+    a_culm = [f["id_contrato"] for f in ausentes
+              if f["fec_fin_cot"] and f["fec_fin_cot"] <= t_bulk and f["id_contrato"] not in en_eval]
+    _marcar(con, a_eval, ESTADO_EVALUACION, nom_eval, ts)
+    _marcar(con, a_culm, ESTADO_CULMINADO, nom_culm, ts)
+
+    ya = set(a_eval) | set(a_culm)
+    resto = [f for f in ausentes if f["id_contrato"] not in ya]   # recientes, en plazo, sin fecha
+    logger.info(f"Reconciliación: {len(a_eval)} -> evaluación, {len(a_culm)} -> culminado, "
+                f"{len(resto)} se verifican uno por uno")
+    verificar_filas(client, con, resto[:150])   # antes 60; el resto sigue en la próxima hora
+
+    n_db = con.execute("SELECT COUNT(*) FROM contratos WHERE id_estado=?", (ESTADO_VIGENTE,)).fetchone()[0]
+    logger.info(f"VIGENTES -> portal: {len(vistos)} | tu base: {n_db}")
 
 # ------------------------------------------------------------------
 # MAIN
 # ------------------------------------------------------------------
-def ciclo(client, con):
+def ciclo_rapido(client, con):
+    """~1 request: página 1 de vigentes. Lo nuevo entra en segundos."""
     nuevos = vigentes_nuevos(client, con)
     if nuevos:
         procesar_nuevos(nuevos)
-    else:
-        logger.info("Sin vigentes nuevos")
-    if client.sesion_activa():
-        verificar_pendientes(client, con)
-        enriquecer_pendientes(client, con)
-    else:
-        logger.info("Sin sesión SEACE: se omiten verificación y enriquecimiento hasta que alguien inicie sesión")
 
+
+def ciclo_lento(client, con):
+    verificar_pendientes(client, con)
+    enriquecer_pendientes(client, con)
+    resultados_pendientes(client, con)
+
+
+def ciclo(client, con):
+    ciclo_rapido(client, con)
+    ciclo_lento(client, con)
 
 if __name__ == "__main__":
     cliente = SeaceClient()

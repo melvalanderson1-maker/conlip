@@ -11,7 +11,25 @@ export const API: string = isDevMode()
   ? `${location.protocol}//${location.hostname}:8000/api`
   : `${location.origin}/api`;
 
+export interface AsigCard {
+  para_id: number;
+  para_nombre: string;
+  estado: 'pendiente' | 'en_curso' | 'cotizada' | 'descartada';
+}
+
+export interface CotInfo {
+  estado: 'borrador' | 'enviada';
+  id_cotizacion: number | null;
+  total: number;
+  por: string;
+  por_nombre: string;
+  actualizado_en: string | null;
+  es_mia: boolean;
+}
+
 export interface Contrato {
+  cot?: CotInfo | null;
+  asig?: AsigCard[] | null;
   id_contrato: number;
   codigo: string;
   anio: number;
@@ -26,7 +44,19 @@ export interface Contrato {
   relevante: number;
   enriquecido: number;
   archivos?: any[];
+  resultado?: string | null;
   n_archivos?: number | null;
+  // Solo vienen en el detalle (GET /contratos/{id})
+  area_usuaria?: string | null;
+  tipo_invitacion?: string | null;
+  nro_descripcion?: string | null;
+  cronograma?: { etapa: string; inicio: string | null; fin: string | null }[];
+  items?: {
+    n: number; cubso: string | null; descripcion: string | null; detalle: string | null;
+    cantidad: number | null; unidad: string | null; lugar: string | null;
+    resultado: string | null; ruc: string | null; razon_social: string | null;
+    precio_total: number | null; moneda: string | null;
+  }[];
 }
 
 export interface Lista {

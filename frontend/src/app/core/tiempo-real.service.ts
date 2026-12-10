@@ -6,7 +6,7 @@ import { AuthService } from './auth.service';
 
 export interface EventoRT {
   tipo: 'asignacion_nueva' | 'asignacion_actualizada' | 'asignacion_quitada' | 'vistas' | 'listo'
-    | 'catalogo' | 'cursos' | 'acceso' | 'pedido' | 'anuncios' | 'agenda' | 'servicio' | 'horarios';
+    | 'catalogo' | 'cursos' | 'acceso' | 'pedido' | 'anuncios' | 'agenda' | 'servicio' | 'horarios' | 'rnp';
   id?: number;
   id_contrato?: number;
   codigo?: string;

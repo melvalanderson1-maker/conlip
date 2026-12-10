@@ -1,9 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { Subject, catchError, interval, of, switchMap, tap } from 'rxjs';
 import { API, ApiService, Contrato, Lista, Sesion, Stats } from '../../../core/api';
 import { IconComponent } from '../../../shared/icon.component';
+
+import { MenorToastComponent } from './menor-toast.component';
+
+import { CotizarModalComponent } from '../cotizar/cotizar-modal.component';
 
 import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
@@ -17,11 +22,21 @@ interface Visor { nombre: string; url: string; tipo: TipoVisor; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
 interface Chip { label: string; value: string; }
 
+interface SyncEstado {
+  estado: 'inactivo' | 'corriendo' | 'ok' | 'error';
+  fase: string; mensaje: string; pct: number; encontradas: number; nuevas: number;
+}
+
 const PAGE_SIZE = 24;
 
 @Component({
   selector: 'app-menor',
-  imports: [IconComponent],
+  standalone: true,
+  imports: [
+    IconComponent,
+    MenorToastComponent,
+    CotizarModalComponent
+  ],
   templateUrl: './contrataciones.page.html',
   styleUrl: './contrataciones.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,6 +49,10 @@ readonly auth: AuthService = inject(AuthService);
   private readonly asigApi: AsignacionesService = inject(AsignacionesService);
   private readonly route: ActivatedRoute = inject(ActivatedRoute);
   private readonly rt: TiempoRealService = inject(TiempoRealService);
+  private readonly http: HttpClient = inject(HttpClient);
+  readonly sync = signal<SyncEstado | null>(null);
+  readonly sincronizando = computed<boolean>(() => this.sync()?.estado === 'corriendo');
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ---- Filtros ----
   readonly tipos: { label: string; value: string }[] = [
@@ -44,9 +63,32 @@ readonly auth: AuthService = inject(AuthService);
     { label: 'Consultoría', value: 'Consult' },
   ];
   private readonly q = signal<string>('');
-  private readonly estado = signal<string>('2');
+  readonly estado = signal<string>('2');
+  readonly estados: { label: string; value: string }[] = [
+    { label: 'Vigentes', value: '2' },
+    { label: 'En evaluación', value: '3' },
+    { label: 'Culminados', value: '4' },
+    { label: 'Todos', value: '' },
+  ];
   private readonly relevante = signal<boolean>(false);
   readonly objeto = signal<string>('');
+  readonly cotFiltro = signal<string>('');      // '' | 'borrador' | 'enviada'
+  readonly soloMias = signal<boolean>(false);
+  readonly resultado = signal<string>('');
+  readonly resultados: { label: string; value: string }[] = [
+    { label: 'Todos los resultados', value: '' },
+    { label: 'Adjudicados', value: 'ADJUDICADO' },
+    { label: 'Desiertos', value: 'DESIERTO' },
+  ];
+  
+  // ---- Vista (cuadrícula / tabla) ----
+  readonly vista = signal<'grid' | 'tabla'>(
+    typeof localStorage !== 'undefined' && localStorage.getItem('menor_vista') === 'tabla' ? 'tabla' : 'grid',
+  );
+  setVista(v: 'grid' | 'tabla'): void {
+    this.vista.set(v);
+    try { localStorage.setItem('menor_vista', v); } catch { /* sin storage */ }
+  }
 
   // ---- Estado ----
   readonly lista = signal<Lista | null>(null);
@@ -55,10 +97,20 @@ readonly auth: AuthService = inject(AuthService);
   readonly loading = signal<boolean>(false);
   readonly error = signal<string>('');
   readonly sel = signal<Contrato | null>(null);
+  readonly cotizando = signal<Contrato | null>(null);
   readonly visor = signal<Visor | null>(null);
   readonly sesion = signal<Sesion | null>(null);
   readonly iniciandoSesion = signal<boolean>(false);
-readonly errorSesion = signal<string>('');
+  readonly errorSesion = signal<string>('');
+  readonly visorCargando = signal<boolean>(false);
+    private visorT0 = 0;
+  readonly descargando = signal<string>('');
+
+    /** Cantidad de archivos por contrato, guardada al abrir el detalle (así el card no vuelve a "—") */
+  readonly conteoArch = signal<Partial<Record<number, number>>>({});
+  /** Ítem de la tabla expandido (descripción completa) */
+  readonly itemAbierto = signal<number | null>(null);
+  toggleItem(n: number): void { this.itemAbierto.set(this.itemAbierto() === n ? null : n); }
 
   // ---- Asignación del contrato abierto ----
   readonly equipo = signal<Miembro[]>([]);
@@ -67,6 +119,16 @@ readonly errorSesion = signal<string>('');
   readonly asigNota = signal<string>('');
   readonly asignando = signal<boolean>(false);
   readonly errorAsig = signal<string>('');
+
+  readonly filtrosActivos = computed<{ k: string; label: string; valor: string }[]>(() => {
+    const f: { k: string; label: string; valor: string }[] = [];
+    if (this.estado() !== '') f.push({ k: 'estado', label: 'Estado', valor: this.estados.find(e => e.value === this.estado())?.label ?? '' });
+    if (this.resultado()) f.push({ k: 'resultado', label: 'Resultado', valor: this.resultados.find(r => r.value === this.resultado())?.label ?? '' });
+    if (this.objeto()) f.push({ k: 'objeto', label: 'Tipo', valor: this.tipos.find(t => t.value === this.objeto())?.label ?? '' });
+    if (this.cotFiltro()) f.push({ k: 'cot', label: 'Cotización', valor: this.cotFiltro() === 'borrador' ? 'Borradores' : 'Cotizadas' });
+    if (this.cotFiltro() && this.soloMias()) f.push({ k: 'mias', label: 'Autor', valor: 'Solo mías' });
+    return f;
+  });
 
   readonly totalPages = computed<number>(() =>
     Math.max(1, Math.ceil((this.lista()?.total ?? 0) / PAGE_SIZE)));
@@ -133,7 +195,7 @@ constructor() {
 
     // Bloquea el scroll del fondo mientras haya drawer o modal abierto
     effect(() => {
-      document.body.style.overflow = this.sel() || this.visor() ? 'hidden' : '';
+      document.body.style.overflow = this.sel() || this.visor() || this.cotizando() ? 'hidden' : '';
     });
 
 // Refresca la lista y las estadísticas cada 5 minutos
@@ -143,6 +205,8 @@ constructor() {
         this.load$.next();
         this.api.stats().subscribe({ next: (s: Stats) => this.stats.set(s), error: () => {} });
       });
+
+    this.retomarSync();
 
     // Estado de la sesión SEACE: al abrir y cada 30 s
     this.cargarSesion();
@@ -160,19 +224,113 @@ constructor() {
     if (this.estado() !== '') p['estado'] = this.estado();
     if (this.objeto()) p['objeto'] = this.objeto();
     if (this.relevante()) p['relevante'] = true;
+    if (this.resultado()) p['resultado'] = this.resultado();
+    if (this.cotFiltro()) {
+      p['cot'] = this.cotFiltro();
+      if (this.soloMias()) p['mias'] = true;
+    }
     return p;
   }
 
-  private recargar(resetPage = true): void {
-    if (resetPage) this.page.set(1);
-    this.load$.next();
-  }
+recargar(resetPage = true): void {
+  if (resetPage) this.page.set(1);
+
+  // Actualizar listado de contrataciones
+  this.load$.next();
+
+  // Actualizar estadísticas
+  this.api.stats().subscribe({
+    next: (s: Stats) => this.stats.set(s),
+    error: () => {}
+  });
+}
 
   // ---- Acciones de filtros ----
   buscar(texto: string): void { this.q.set(texto); this.recargar(); }
-  setEstado(v: string): void { this.estado.set(v); this.recargar(); }
+  setEstado(v: string): void {
+    this.estado.set(v);
+    if (v !== '4') this.resultado.set('');   // el resultado solo aplica a culminados
+    this.recargar();
+  }
+  setResultado(v: string): void { this.resultado.set(v); this.recargar(); }
   setRelevante(v: boolean): void { this.relevante.set(v); this.recargar(); }
   setObjeto(v: string): void { this.objeto.set(v); this.recargar(); }
+  setCotFiltro(v: string): void {
+    this.cotFiltro.set(v);
+    if (!v) this.soloMias.set(false);
+    this.recargar();
+  }
+  setSoloMias(v: boolean): void { this.soloMias.set(v); this.recargar(); }
+
+  quitarFiltro(k: string): void {
+    switch (k) {
+      case 'estado': this.estado.set(''); break;
+      case 'resultado': this.resultado.set(''); break;
+      case 'objeto': this.objeto.set(''); break;
+      case 'cot': this.cotFiltro.set(''); this.soloMias.set(false); break;
+      case 'mias': this.soloMias.set(false); break;
+    }
+    this.recargar();
+  }
+
+  limpiarFiltros(): void {
+    this.estado.set('');
+    this.resultado.set('');
+    this.objeto.set('');
+    this.cotFiltro.set('');
+    this.soloMias.set(false);
+    this.recargar();
+  }
+
+  primerNombre(n: string | null | undefined): string {
+    return (n ?? '').trim().split(/\s+/)[0] || '—';
+  }
+
+  /** Color estable por persona (0-4) a partir del nombre */
+  tonoNombre(n: string | null | undefined): number {
+    let h = 0;
+    for (const ch of (n ?? '')) h += ch.charCodeAt(0);
+    return h % 5;
+  }
+
+  sincronizar(completa = false): void {
+    if (this.sincronizando()) return;
+    this.http.post<SyncEstado>(`${API}/cotizar/sincronizar${completa ? '?completa=true' : ''}`, {}).subscribe({
+      next: (s) => { this.sync.set(s); this.vigilarSync(); },
+      error: (e: any) => this.sync.set({
+        estado: 'error', fase: 'error', pct: 0, encontradas: 0, nuevas: 0,
+        mensaje: typeof e?.error?.detail === 'string' ? e.error.detail : 'No se pudo iniciar la sincronización.',
+      }),
+    });
+  }
+
+  /** Consulta el avance cada segundo mientras el hilo del servidor trabaja */
+  private vigilarSync(): void {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.http.get<SyncEstado>(`${API}/cotizar/sincronizar/estado`).subscribe({
+        next: (s) => {
+          this.sync.set(s);
+          if (s.estado === 'corriendo') { this.vigilarSync(); return; }
+          this.recargar(false);
+          if (s.estado === 'ok') setTimeout(() => { if (this.sync()?.estado === 'ok') this.sync.set(null); }, 10000);
+        },
+        error: () => this.vigilarSync(),
+      });
+    }, 1000);
+  }
+
+  /** Si recargaste la página con una sincronización en curso, retoma el panel */
+  private retomarSync(): void {
+    this.http.get<SyncEstado>(`${API}/cotizar/sincronizar/estado`).subscribe({
+      next: (s) => { if (s.estado === 'corriendo') { this.sync.set(s); this.vigilarSync(); } },
+      error: () => undefined,
+    });
+  }
+
+  cerrarSync(): void { this.sync.set(null); }
+  /** Al cerrar el modal de cotizar se refresca la lista para ver el estado nuevo */
+  cerrarCotizar(): void { this.cotizando.set(null); this.recargar(false); }
 
   ir(delta: number): void {
     const nueva = this.page() + delta;
@@ -184,17 +342,27 @@ constructor() {
 
   // ---- Detalle (drawer) ----
   abrir(c: Contrato): void {
-this.sel.set({ ...c, archivos: undefined });
+    this.itemAbierto.set(null);
+    this.sel.set({ ...c, archivos: undefined });
     this.errorAsig.set('');
     this.cargarAsignacionesContrato(c.id_contrato);
     this.api.detalle(c.id_contrato).subscribe({
       next: (d: Contrato) => {
         if (this.sel()?.id_contrato === d.id_contrato) this.sel.set(d);
+        if (d.archivos) {
+          const n = d.archivos.length;
+          this.conteoArch.update((m: Partial<Record<number, number>>) => ({ ...m, [d.id_contrato]: n }));
+        }
       },
       error: () => {
         if (this.sel()?.id_contrato === c.id_contrato) this.sel.set({ ...c, archivos: [] });
       },
     });
+  }
+
+    cotizar(c: Contrato): void {
+    if (!this.auth.puede('menor:cotizar')) { this.abrir(c); return; }
+    this.cotizando.set(c);
   }
 
   cerrar(): void {
@@ -252,6 +420,8 @@ abrirArchivo(a: any): void {
 
   // Word, Excel, etc.: se descarga y lo abre el programa del equipo
   if (tipo === 'otro') {
+    this.descargando.set(nombre);
+    setTimeout(() => this.descargando.set(''), 3500);
     window.location.href = url;
     return;
   }
@@ -260,11 +430,22 @@ abrirArchivo(a: any): void {
     window.open(url, '_blank');
     return;
   }
+  this.visorT0 = Date.now();
+  this.visorCargando.set(true);
   this.visor.set({ nombre, url, tipo });
 }
 
 
-  cerrarVisor(): void { this.visor.set(null); }
+  /** Oculta el loader del visor, pero nunca antes de 0,7 s para que se alcance a ver */
+  finCargaVisor(): void {
+    const falta = Math.max(0, 700 - (Date.now() - this.visorT0));
+    setTimeout(() => this.visorCargando.set(false), falta);
+  }
+  
+  cerrarVisor(): void {
+    this.visorCargando.set(false);
+    this.visor.set(null);
+  }
 
     // ---- Sesión SEACE (usa las credenciales del .env del backend) ----
   private cargarSesion(): void {
@@ -304,6 +485,23 @@ abrirArchivo(a: any): void {
   }
 
   // ---- Helpers de presentación ----
+
+    iniciales(nombre: string | null | undefined): string {
+    const p = (nombre ?? '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return '?';
+    return (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+  }
+  tono(id: number): number { return Math.abs(Number(id) || 0) % 5; }
+
+    /** Estado de una etapa del cronograma según sus fechas */
+  estadoEtapa(e: any): 'hecha' | 'actual' | 'pendiente' {
+    const ahora = new Date();
+    const ini = this.parse(e?.inicio);
+    const fin = this.parse(e?.fin);
+    if (fin && fin < ahora) return 'hecha';
+    if (ini && ini <= ahora) return 'actual';
+    return 'pendiente';
+  }
   tipoLabel(c: Contrato): string { return c.objeto || 'Sin tipo'; }
 
   private parse(s: string | null | undefined): Date | null {
@@ -318,6 +516,55 @@ abrirArchivo(a: any): void {
     return d.toLocaleString('es-PE', {
       day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
     });
+  }
+
+  /** Parte la fecha en día/mes y hora para la tarjeta: { dia: '04 dic', hora: '11:04 a. m.' } */
+  fechaPartes(s: string | null | undefined): { dia: string; hora: string } {
+    if (!s) return { dia: '—', hora: '' };
+    const d = new Date(s.includes('T') ? s : s.replace(' ', 'T'));
+    if (isNaN(d.getTime())) return { dia: s, hora: '' };
+    const dia = d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' }).replace('.', '');
+    const hora = d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+    return { dia, hora };
+  }
+
+
+  /** Tiempo que falta para que inicie: "2 d 3 h", "5 h 12 min", "12 min" */
+  inicioEn(s: string | null | undefined): string {
+    if (!s) return '—';
+    const d = new Date(s.includes('T') ? s : s.replace(' ', 'T'));
+    if (isNaN(d.getTime())) return '—';
+    const min = Math.floor((d.getTime() - Date.now()) / 60000);
+    if (min <= 0) return 'Ahora';
+    const dias = Math.floor(min / 1440);
+    const horas = Math.floor((min % 1440) / 60);
+    const mins = min % 60;
+    if (dias > 0) return horas ? `${dias} d ${horas} h` : `${dias} d`;
+    if (horas > 0) return mins ? `${horas} h ${mins} min` : `${horas} h`;
+    return `${mins} min`;
+  }
+
+  // ---- Publicado hace... (se actualiza cada minuto) ----
+  private readonly ahora = signal(Date.now());
+  private readonly reloj = interval(60_000)
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.ahora.set(Date.now()));
+
+  hace(s: string | null | undefined): string {
+    if (!s) return '—';
+    const t = new Date(s.includes('T') ? s : s.replace(' ', 'T')).getTime();
+    if (isNaN(t)) return '—';
+    const min = Math.max(0, Math.floor((this.ahora() - t) / 60_000));
+    if (min < 1) return 'hace un momento';
+    if (min < 60) return `hace ${min} min`;
+    const h = Math.floor(min / 60);
+    if (h < 24) {
+      const resto = min % 60;
+      return `hace ${h} ${h === 1 ? 'hora' : 'horas'}${resto ? ` ${resto} min` : ''}`;
+    }
+    const d = Math.floor(h / 24);
+    const resto = h % 24;
+    return `hace ${d} ${d === 1 ? 'día' : 'días'}${resto ? ` ${resto} h` : ''}`;
   }
 
   disponible(c: Contrato): boolean {

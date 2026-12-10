@@ -715,6 +715,48 @@ PASOS = [
                 leadgen_id TEXT PRIMARY KEY,
                 creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
             )""",
+            # ---------- RNP / credenciales SEACE por empresa ----------
+            """CREATE TABLE IF NOT EXISTS rnp_credenciales (
+                empresa_id INTEGER PRIMARY KEY REFERENCES empresas(id) ON DELETE CASCADE,
+                ruc TEXT NOT NULL,
+                clave_cifrada TEXT NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'pendiente'
+                    CHECK (estado IN ('pendiente','verificada','error','bloqueada')),
+                intentos_fallidos INTEGER NOT NULL DEFAULT 0,
+                ultimo_error TEXT NOT NULL DEFAULT '',
+                vinculada_por TEXT NOT NULL DEFAULT '',
+                actualizada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            """CREATE TABLE IF NOT EXISTS rnp_tokens (
+                empresa_id INTEGER PRIMARY KEY REFERENCES empresas(id) ON DELETE CASCADE,
+                token_cifrado TEXT,
+                expira_en DOUBLE PRECISION NOT NULL DEFAULT 0,
+                orden BOOLEAN NOT NULL DEFAULT FALSE,
+                error TEXT NOT NULL DEFAULT '',
+                ultimo_uso DOUBLE PRECISION NOT NULL DEFAULT 0
+            )""",
+            "ALTER TABLE rnp_tokens ADD COLUMN IF NOT EXISTS ultimo_login DOUBLE PRECISION NOT NULL DEFAULT 0",
+            """CREATE TABLE IF NOT EXISTS cotizaciones_seace (
+                id BIGSERIAL PRIMARY KEY,
+                empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+                id_contrato BIGINT NOT NULL,
+                id_cotizacion BIGINT,
+                id_contrato_invita BIGINT,
+                estado TEXT NOT NULL DEFAULT 'borrador' CHECK (estado IN ('borrador','enviada')),
+                fec_vigencia TEXT NOT NULL DEFAULT '',
+                correo TEXT NOT NULL DEFAULT '',
+                celular TEXT NOT NULL DEFAULT '',
+                total NUMERIC(14,2) NOT NULL DEFAULT 0,
+                creado_por TEXT NOT NULL DEFAULT '',
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (empresa_id, id_contrato)
+            )""",
+
+            "ALTER TABLE cotizaciones_seace ADD COLUMN IF NOT EXISTS actualizado_por TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE cotizaciones_seace ADD COLUMN IF NOT EXISTS enviada_por TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE cotizaciones_seace ADD COLUMN IF NOT EXISTS enviada_en TIMESTAMPTZ",
+            "CREATE INDEX IF NOT EXISTS ix_cotseace_estado ON cotizaciones_seace (empresa_id, estado)",
         ]
 
 

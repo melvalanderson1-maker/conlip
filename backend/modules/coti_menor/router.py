@@ -6,14 +6,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from core.db import abrir_db
 from core.seguridad import requiere_permiso, solo_superadmin
 from modules.coti_menor import seace_cliente as sc
-from modules.coti_menor.instancia import cliente
-from modules.coti_menor.seace_auth import sesion
+from modules.coti_menor.instancia import cliente, cliente_visor
+from modules.coti_menor.sesion_db import sesion
+import threading
+import time as _t
 
 router = APIRouter(prefix="/api", tags=["coti-menor"])
 VER = Depends(requiere_permiso("menor:ver"))
 
 COLS = ("id_contrato,codigo,anio,objeto,descripcion,entidad,fec_publica,fec_ini_cot,"
-        "fec_fin_cot,id_estado,estado,relevante,enriquecido,archivos_json")
+        "fec_fin_cot,id_estado,estado,relevante,enriquecido,archivos_json,resultado")
 
 
 @router.get("/sesion", dependencies=[VER])
@@ -32,30 +34,54 @@ def sesion_iniciar():
     return sesion.estado()
 
 
+_st = {"t": 0.0, "v": None}
+_st_lock = threading.Lock()
+
+
 @router.get("/stats", dependencies=[VER])
 def stats():
-    con = abrir_db()
-    try:
-        total = con.execute("SELECT COUNT(*) FROM contratos").fetchone()[0]
-        rel = con.execute("SELECT COUNT(*) FROM contratos WHERE relevante=1").fetchone()[0]
-        por = {str(r[0]): r[1] for r in con.execute(
-            "SELECT id_estado, COUNT(*) FROM contratos GROUP BY id_estado")}
-        return {"total": total, "relevantes": rel, "por_estado": por}
-    finally:
-        con.close()
+    with _st_lock:
+        if _st["v"] is not None and _t.time() - _st["t"] < 5:
+            return _st["v"]
+        con = abrir_db()
+        try:
+            total = con.execute("SELECT COUNT(*) FROM contratos").fetchone()[0]
+            rel = con.execute("SELECT COUNT(*) FROM contratos WHERE relevante=1").fetchone()[0]
+            por = {str(r[0]): r[1] for r in con.execute(
+                "SELECT id_estado, COUNT(*) FROM contratos GROUP BY id_estado")}
+        finally:
+            con.close()
+        _st.update(t=_t.time(), v={"total": total, "relevantes": rel, "por_estado": por})
+        return _st["v"]
 
 
-@router.get("/contratos", dependencies=[VER])
+@router.get("/contratos")
 def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: bool = False,
-           page: int = 1, page_size: int = 25):
+           resultado: str = "", cot: str = "", mias: bool = False,
+           page: int = 1, page_size: int = 25, yo: dict = VER):
     page_size = min(max(page_size, 1), 100)
     q, objeto = q.strip()[:100], objeto.strip()[:60]
+    eid = yo.get("empresa_id")
     where, args = [], []
     if estado is not None:
         where.append("id_estado=?")
         args.append(estado)
     if relevante:
         where.append("relevante=1")
+    if resultado == "ADJUDICADO":
+        where.append("resultado IN ('ADJUDICADO','MIXTO')")
+    elif resultado == "DESIERTO":
+        where.append("resultado IN ('DESIERTO','MIXTO')")
+    if cot in ("borrador", "enviada"):
+        if not eid:
+            where.append("1=0")
+        else:
+            sub = "SELECT id_contrato FROM cotizaciones_seace WHERE empresa_id=? AND estado=?"
+            args += [eid, cot]
+            if mias:
+                sub += " AND (creado_por=? OR actualizado_por=? OR enviada_por=?)"
+                args += [yo["usuario"]] * 3
+            where.append(f"id_contrato IN ({sub})")
     if objeto:
         where.append("objeto ILIKE ?")
         args.append(f"{objeto}%")
@@ -70,12 +96,58 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
             f"SELECT {COLS} FROM contratos {w} ORDER BY fec_publica DESC NULLS LAST LIMIT ? OFFSET ?",
             args + [page_size, (max(page, 1) - 1) * page_size],
         ).fetchall()
+        info = {}
+        ids = [r["id_contrato"] for r in rows]
+        if eid and ids:
+            filas = con.execute(
+                """SELECT t.*, u.nombre AS por_nombre FROM (
+                       SELECT id_contrato, estado, total, actualizado_en, id_cotizacion,
+                              CASE WHEN estado='enviada' AND enviada_por<>'' THEN enviada_por
+                                   WHEN actualizado_por<>'' THEN actualizado_por
+                                   ELSE creado_por END AS por
+                       FROM cotizaciones_seace WHERE empresa_id=? AND id_contrato = ANY(?)
+                   ) t LEFT JOIN usuarios u ON u.usuario = t.por""",
+                (eid, ids)).fetchall()
+            for x in filas:
+                info[x["id_contrato"]] = {
+                    "estado": x["estado"], "id_cotizacion": x["id_cotizacion"],
+                    "total": float(x["total"] or 0), "por": x["por"] or "",
+                    "por_nombre": x["por_nombre"] or x["por"] or "Portal SEACE",
+                    "actualizado_en": x["actualizado_en"].isoformat() if x["actualizado_en"] else None,
+                    "es_mia": (x["por"] or "") == yo["usuario"],
+                }
+        asig = {}
+        if eid and ids:
+            for x in con.execute(
+                """SELECT a.id_contrato, a.asignado_a AS para_id, a.estado,
+                          COALESCE(NULLIF(ua.nombre,''), ua.usuario) AS para_nombre
+                   FROM asignaciones a JOIN usuarios ua ON ua.id = a.asignado_a
+                   WHERE ua.empresa_id=? AND a.id_contrato = ANY(?)
+                   ORDER BY a.creado_en""", (eid, ids)).fetchall():
+                asig.setdefault(x["id_contrato"], []).append(
+                    {"para_id": x["para_id"], "para_nombre": x["para_nombre"], "estado": x["estado"]})
         return {"total": total, "page": page, "page_size": page_size,
                 "items": [{**{k: v for k, v in dict(r).items() if k != "archivos_json"},
-                           "n_archivos": (len(json.loads(r["archivos_json"])) if r["archivos_json"] else None)}
+                           "n_archivos": (len(json.loads(r["archivos_json"])) if r["archivos_json"] else None),
+                           "cot": info.get(r["id_contrato"]),
+                           "asig": asig.get(r["id_contrato"], [])}
                           for r in rows]}
     finally:
         con.close()
+
+_det_t: dict[int, float] = {}   # id_contrato -> última vez que se pidió el detalle
+DET_TTL = 600
+
+
+def _detalle_desactualizado(id_contrato: int, id_estado: int, completo: dict | None) -> bool:
+    if completo is None:
+        return True
+    if _t.time() - _det_t.get(id_contrato, 0) < DET_TTL:
+        return False
+    if id_estado == 4:   # culminado: solo vale la pena si aún no tiene resultado
+        items = completo.get("uitContratoItemProjectionList") or []
+        return not any(i.get("nomEstadoCotiza") for i in items)
+    return True          # vigente / en evaluación: renueva cada 10 min
 
 
 @router.get("/contratos/{id_contrato}", dependencies=[VER])
@@ -89,17 +161,69 @@ def detalle(id_contrato: int):
         raise HTTPException(404, "Contrato no encontrado")
     d = dict(r)
     archivos = json.loads(d["archivos_json"]) if d.get("archivos_json") else None
+    completo = json.loads(d["detalle_json"]) if d.get("detalle_json") else None
+    guardar = {}
+
     if archivos is None:
         try:
-            archivos = sc.listar_archivos(cliente, id_contrato)
+            archivos = sc.listar_archivos(cliente_visor, id_contrato, intentos=2)
+            if archivos:
+                guardar["archivos_json"] = json.dumps(archivos, ensure_ascii=False)
         except Exception as e:
             sc.logger.warning(f"No se pudieron traer archivos de {id_contrato}: {e}")
             archivos = []
+
+    if _detalle_desactualizado(id_contrato, d.get("id_estado") or 0, completo):
+        try:
+            nuevo = cliente_visor.get_json(sc.RUTA_DETALLE.format(id=id_contrato), intentos=2)
+            _det_t[id_contrato] = _t.time()
+            if nuevo:
+                completo = nuevo
+                guardar["detalle_json"] = json.dumps(nuevo, ensure_ascii=False)
+                guardar["resultado"] = sc.resultado_de(nuevo) or "SIN_RESULTADO"
+                p_nuevo = nuevo.get("uitContratoCompletoProjection") or {}
+                if p_nuevo.get("idEstadoContrato") not in (None, d.get("id_estado")):
+                    d["id_estado"] = p_nuevo["idEstadoContrato"]
+                    d["estado"] = p_nuevo.get("nomEstadoContrato") or d.get("estado")
+                    guardar["id_estado"] = d["id_estado"]
+                    guardar["estado"] = d["estado"]
+        except Exception as e:
+            sc.logger.warning(f"No se pudo traer el detalle de {id_contrato}: {e}")
+
+    columnas = {"archivos_json", "detalle_json", "id_estado", "estado", "resultado"}   # lista fija: sin inyección
+    for campo, valor in guardar.items():
+        if campo not in columnas:
+            continue
+        c2 = abrir_db()
+        try:
+            c2.execute(f"UPDATE contratos SET {campo}=? WHERE id_contrato=?", (valor, id_contrato))
+        finally:
+            c2.close()
+
+    comp = completo or {}
+    p = comp.get("uitContratoCompletoProjection") or {}
     d["archivos"] = archivos
+    d["area_usuaria"] = p.get("nomAreaUsuaria")
+    d["tipo_invitacion"] = p.get("nomTipoInvitacion")
+    d["nro_descripcion"] = p.get("nroDescripcion")
+    d["cronograma"] = [
+        {"etapa": e.get("nomEtapaContrato"),
+         "inicio": sc.parse_fecha(e.get("fecIni")), "fin": sc.parse_fecha(e.get("fecFin"))}
+        for e in comp.get("uitContratoEtapaProjectionList") or []
+    ]
+    d["items"] = [
+        {"n": i + 1, "cubso": it.get("codCubso"), "descripcion": it.get("nomCubso"),
+         "detalle": it.get("descripcionItem"), "cantidad": it.get("cantidad"),
+         "unidad": it.get("nomUnidadMedida"),
+         "lugar": it.get("nomDistritoExt") or it.get("nomDistrito"),
+         "resultado": it.get("nomEstadoCotiza"),
+         "ruc": it.get("codRuc"), "razon_social": it.get("nomRazonSocial"),
+         "precio_total": it.get("precioTotal"), "moneda": it.get("nomMoneda")}
+        for i, it in enumerate(comp.get("uitContratoItemProjectionList") or [])
+    ]
     for k in ("raw_json", "detalle_json", "archivos_json"):
         d.pop(k, None)
     return d
-
 
 
 @router.get("/mayor/historial")
@@ -145,3 +269,43 @@ def historial_proceso(ocid: str, limite: int = 30):
         return {"items": items}
     finally:
         con.close()
+
+
+
+import threading
+import time as _t
+
+_ev = {"t": 0.0, "ultimo": 0, "filas": []}
+_ev_lock = threading.Lock()
+
+
+def _eventos_recientes() -> dict:
+    """Una sola consulta cada 4 s para todos los usuarios."""
+    with _ev_lock:
+        if _t.time() - _ev["t"] < 4:
+            return _ev
+        con = abrir_db()
+        try:
+            sc.asegurar_tabla_eventos(con)
+            filas = con.execute(
+                "SELECT id, tipo, cantidad, detalle FROM menor_eventos "
+                "WHERE creado_en > now() - interval '15 minutes' ORDER BY id").fetchall()
+            ult = con.execute("SELECT COALESCE(MAX(id),0) FROM menor_eventos").fetchone()[0]
+        finally:
+            con.close()
+        _ev.update(t=_t.time(), ultimo=ult, filas=[dict(f) for f in filas])
+        return _ev
+
+
+@router.get("/menor/eventos", dependencies=[VER])
+def eventos(desde_id: int | None = None):
+    ev = _eventos_recientes()
+    if desde_id is None:
+        return {"ultimo_id": ev["ultimo"], "nuevos": 0, "evaluacion": 0, "culminado": 0, "ejemplos": []}
+    out = {"ultimo_id": ev["ultimo"], "nuevos": 0, "evaluacion": 0, "culminado": 0, "ejemplos": []}
+    for f in ev["filas"]:
+        if f["id"] > desde_id and f["tipo"] in out:
+            out[f["tipo"]] += f["cantidad"]
+            if f["detalle"] and len(out["ejemplos"]) < 3:
+                out["ejemplos"].append(f["detalle"])
+    return out
