@@ -14,7 +14,7 @@ import httpx
 from curl_cffi import requests as cffi_requests
 
 from core.db import abrir_db
-from modules.coti_mayor.scraper_live import PERU, normalizar
+from modules.coti_mayor.scraper_live import PERU, PROXY_SEACE, normalizar
 
 logger = logging.getLogger("coti_mayor")
 
@@ -250,7 +250,8 @@ def sincronizar():
             params = {"sourceId": SOURCE, "startDate": start, "endDate": end, "size": 100}
 
         total = guardados = 0
-        with cffi_requests.Session(impersonate="chrome") as client:
+        proxies = {"http": PROXY_SEACE, "https": PROXY_SEACE} if PROXY_SEACE else None
+        with cffi_requests.Session(impersonate="chrome", proxies=proxies) as client:
             while url:
                 data = _get(client, url, params)
                 for rel in data.get("releases", []):

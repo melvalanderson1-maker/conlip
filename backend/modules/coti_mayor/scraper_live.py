@@ -41,6 +41,7 @@ PERU = timezone(timedelta(hours=-5))
 PROXY_SERVER = os.getenv("SEACE_PROXY_SERVER")
 PROXY_USER = os.getenv("SEACE_PROXY_USER")
 PROXY_PASS_TEMPLATE = os.getenv("SEACE_PROXY_PASS_TEMPLATE")
+PROXY_SEACE = os.getenv("SEACE_PROXY", "").strip()   # el mismo túnel que usa Coti Menor
 
 # Modo desarrollo: SEACE_HEADLESS=false muestra los navegadores en pantalla
 HEADLESS = os.getenv("SEACE_HEADLESS", "true").strip().lower() != "false"
@@ -58,6 +59,9 @@ MAPA_CATEGORIA = {
 
 def config_proxy():
     if not PROXY_SERVER:
+        if PROXY_SEACE:
+            # Chromium no entiende "socks5h://", solo "socks5://" (igual resuelve el DNS por el proxy)
+            return {"server": PROXY_SEACE.replace("socks5h://", "socks5://")}
         return None
     if PROXY_PASS_TEMPLATE and "{session}" in PROXY_PASS_TEMPLATE:
         password = PROXY_PASS_TEMPLATE.format(session=random.randint(10_000_000, 99_999_999))
