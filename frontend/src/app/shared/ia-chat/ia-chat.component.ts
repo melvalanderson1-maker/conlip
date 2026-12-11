@@ -26,7 +26,11 @@ interface Prep { estado: string; paginas?: number; fase?: string; pag?: number; 
     <div class="lista" #lista (click)="clic($event)">
       @switch (estado()) {
         @case ('preparando') {
-          <div class="centro"><i class="spin"></i><b>{{ progreso() || 'Preparando el documento…' }}</b><small>La primera vez toma unos segundos; después queda guardado.</small></div>
+          <div class="centro">
+            <img class="gia-bot" src="assets/gia/gia-robot.gif" alt="GIA preparando el documento" />
+            <b>{{ progreso() || 'Preparando el documento…' }}</b>
+            <small>La primera vez toma unos segundos; después queda guardado.</small>
+          </div>
         }
         @case ('sin_texto') {
           <div class="centro"><b>No encontré texto legible</b><small>Si es una foto o un escaneo muy borroso, prueba con una versión de mejor calidad.</small></div>
@@ -133,6 +137,7 @@ interface Prep { estado: string; paginas?: number; fase?: string; pag?: number; 
     .centro small { color: var(--m); font-size: .8rem; max-width: 300px; }
     .spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ps); border-top-color: var(--p); animation: g .8s linear infinite; }
     @keyframes g { to { transform: rotate(360deg); } }
+    .gia-bot { width: 190px; max-width: 60%; height: auto; object-fit: contain; }
     .bienv { display: grid; gap: 4px; }
     .hi { font-size: 1.25rem; } .sub { color: var(--mg); font-weight: 700; font-size: .86rem; }
     .bienv p { margin: 8px 0 0; color: var(--m); font-size: .84rem; }
@@ -330,7 +335,7 @@ export class IaChatComponent implements OnDestroy {
     this.msgs.update(m => m.map((x, k) => (k === m.length - 1 ? { ...x, texto: x.texto + t } : x)));
   }
   private fallar(txt: string): void {
-    this.msgs.update(m => m.map((x, k) => (k === m.length - 1 ? { ...x, texto: '⚠️ ' + txt, error: true } : x)));
+    this.msgs.update(m => m.map((x, k) => (k === m.length - 1 ? { ...x, texto: txt, error: true } : x)));
   }
   detener(): void { this.ctl?.abort(); }
   copiar(t: string): void { navigator.clipboard?.writeText(t).then(() => this.avisar('Copiado')).catch(() => undefined); }

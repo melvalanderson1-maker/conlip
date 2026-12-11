@@ -227,7 +227,7 @@ export class VisorDocComponent implements OnDestroy {
     el.innerHTML = '';
     try {
       const pdfjs = await import('pdfjs-dist');
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.js', document.baseURI).href;
       const doc = await pdfjs.getDocument({ url, isEvalSupported: false }).promise;
       this.pdfDoc = doc;
       this.obs = new IntersectionObserver((ents) => {
