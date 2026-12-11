@@ -16,7 +16,7 @@ import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
 import { TiempoRealService } from '../../../core/tiempo-real.service';
 
-import { vistaWordAntiguo } from '../../../shared/visor-doc/visor-doc.component';
+import { VisorDocComponent, vistaWordAntiguo } from '../../../shared/visor-doc/visor-doc.component';
 
 
 import {
@@ -49,7 +49,8 @@ const PAGE_SIZE = 24;
     IconComponent,
     MenorToastComponent,
     IaChatComponent,
-    CotizarModalComponent
+    CotizarModalComponent,
+    VisorDocComponent,
   ],
   templateUrl: './contrataciones.page.html',
   styleUrl: './contrataciones.page.css',
@@ -180,6 +181,7 @@ readonly auth: AuthService = inject(AuthService);
 
   /** Estado del asistente IA dentro del visor */
   readonly chatAbierto = signal<boolean>(false);
+  readonly conChat = signal<boolean>(false);
   readonly docxHost = viewChild<ElementRef<HTMLElement>>('docxHost');
   readonly docxError = signal<boolean>(false);
   readonly vistaMovil = signal<'doc' | 'chat'>('doc');
@@ -620,6 +622,7 @@ abrirArchivo(a: any): void {
   this.visorCargando.set(true);
   this.visor.set({ nombre, url, tipo, id: this.archivoId(a) });
   this.chatAbierto.set(false);
+  this.conChat.set(false);
   this.visorPagina.set('');
 }
 
@@ -658,6 +661,7 @@ abrirArchivo(a: any): void {
     this.visorPagina.set('');
     this.visor.set({ nombre, url: this.archivoUrl(a), tipo, id: this.archivoId(a) });
     this.chatAbierto.set(true);
+    this.conChat.set(true);
     this.vistaMovil.set(this.esMovil() ? 'chat' : 'doc');
   }
 
