@@ -948,3 +948,49 @@ b { font-weight: 700; }
   .f-extra .ln-head { flex-direction: row; align-items: center; }
   .f-extra .ln-new { width: auto; }
 }
+
+
+
+/* =====================================================
+   Sin puntos de color: solo texto / íconos
+   ===================================================== */
+.badge::before { display: none; }
+.cot-est i { display: none; }
+.cot-est { gap: 0; }
+
+/* Filtro de cotizaciones con íconos */
+.cseg button svg { flex: none; }
+.cseg .ic-b { color: #f5a524; }
+.cseg .ic-v { color: #12b76a; }
+.cseg button.on svg { color: var(--on-pri); }
+
+/* Botón de sincronizar + revisión completa (ícono) */
+.sync-grp { display: inline-flex; align-items: center; gap: 6px; }
+.cot-sync { margin-left: 0; }
+.cot-full {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; text-decoration: none;
+  border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--muted); transition: .15s;
+}
+.cot-full:hover:not(:disabled) { color: var(--acc-ink); border-color: var(--acc); background: var(--acc-soft); }
+
+/* "Asignada a": avatares superpuestos en el bloque gris del card */
+.c-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; min-width: 0; }
+.c-row .c-id { flex: 1; min-width: 0; }
+.asig-stack { display: flex; align-items: center; flex: none; padding-left: 6px; }
+.asig-stack .cot-av {
+  --st: #f5a524;
+  width: 30px; height: 30px; margin-left: -7px; border: 2px solid var(--st); box-shadow: none;
+  font-size: .64rem; box-sizing: border-box;
+}
+.asig-stack .cot-av:first-child { margin-left: 0; }
+.asig-stack .cot-av.s-pendiente { --st: #f5a524; }
+.asig-stack .cot-av.s-en_curso { --st: var(--info); }
+.asig-stack .cot-av.s-cotizada { --st: var(--ok); }
+.asig-stack .cot-av.s-descartada { --st: var(--danger); }
+.asig-stack .asig-mas { margin-left: 6px; font-size: .74rem; font-weight: 700; color: var(--muted); }
+.asig-stack.en-tabla { margin-top: 8px; padding-left: 0; }
+
+@media (max-width: 760px) {
+  .sync-grp { width: 100%; }
+  .sync-grp .cot-sync { flex: 1; justify-content: center; width: auto; }
+}

@@ -100,13 +100,17 @@
         <div class="cotbar">
           <span class="cotbar-t">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
-            Cotizaciones
+            Mis cotizaciones
           </span>
 
           <div class="cseg" role="radiogroup" aria-label="Filtrar por cotización">
             <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === ''" [class.on]="cotFiltro() === ''" (click)="setCotFiltro('')">Todas</button>
-            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'borrador'" [class.on]="cotFiltro() === 'borrador'" (click)="setCotFiltro('borrador')"><i class="d"></i>Borradores</button>
-            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'enviada'" [class.on]="cotFiltro() === 'enviada'" (click)="setCotFiltro('enviada')"><i class="d v"></i>Cotizadas</button>
+            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'borrador'" [class.on]="cotFiltro() === 'borrador'" (click)="setCotFiltro('borrador')">
+              <svg class="ic-b" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Borradores
+            </button>
+            <button type="button" role="radio" [attr.aria-checked]="cotFiltro() === 'enviada'" [class.on]="cotFiltro() === 'enviada'" (click)="setCotFiltro('enviada')">
+              <svg class="ic-v" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Cotizadas
+            </button>
           </div>
 
           <label class="sw cmias" [class.off]="!cotFiltro()" [attr.title]="cotFiltro() ? 'Solo las que hizo o editó tu usuario' : 'Elige Borradores o Cotizadas para usar este filtro'">
@@ -114,14 +118,18 @@
             <span class="track"></span> Solo mías
           </label>
 
-          <button type="button" class="cot-sync" [class.gira]="sincronizando()" [disabled]="sincronizando()" (click)="sincronizar()">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M3 21v-5h5M21 3v5h-5"/></svg>
-            {{ sincronizando() ? 'Sincronizando ' + (sync()?.pct ?? 0) + '%' : 'Sincronizar con SEACE' }}
-          </button>
-          <button type="button" class="cot-full" [disabled]="sincronizando()" (click)="sincronizar(true)"
-                  title="Revisa todas tus cotizaciones de los últimos 3 años. Tarda más; úsala solo si falta algo.">
-            Sincronización completa
-          </button>
+          <div class="sync-grp">
+            <button type="button" class="cot-sync" [class.gira]="sincronizando()" [disabled]="sincronizando()" (click)="sincronizar()"
+                    title="Trae desde el portal SEACE las cotizaciones que hiciste, para verlas aquí.">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M3 21v-5h5M21 3v5h-5"/></svg>
+              {{ sincronizando() ? 'Trayendo ' + (sync()?.pct ?? 0) + '%' : 'Traer mis cotizaciones de SEACE' }}
+            </button>
+            <button type="button" class="cot-full" [disabled]="sincronizando()" (click)="sincronizar(true)"
+                    aria-label="Revisión completa de los últimos 3 años"
+                    title="Revisión completa: busca en los últimos 3 años. Tarda más; úsala solo si falta alguna cotización.">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+            </button>
+          </div>
         </div>
       }
      </div>
@@ -331,9 +339,21 @@
           <div class="c-top">
             <span class="badge e{{ c.id_estado }}">{{ c.estado }}</span>
             <span class="tile"><app-icon name="file" [size]="20" /></span>
-            <div class="c-id">
-              <div class="codigo" [title]="c.codigo">{{ c.codigo }}</div>
-              <span class="tipo" [title]="tipoLabel(c)">{{ tipoLabel(c) }}</span>
+            <div class="c-row">
+              <div class="c-id">
+                <div class="codigo" [title]="c.codigo">{{ c.codigo }}</div>
+                <span class="tipo" [title]="tipoLabel(c)">{{ tipoLabel(c) }}</span>
+              </div>
+              @if (c.asig?.length) {
+                @let asg = c.asig ?? [];
+                <div class="asig-stack" role="group" aria-label="Asignada a">
+                  @for (a of asg.slice(0, 3); track a.para_id) {
+                    <span class="cot-av a{{ tonoNombre(a.para_nombre) }} s-{{ a.estado }}"
+                          [title]="'Asignada a ' + (a.para_id === auth.usuario()?.id ? 'ti' : a.para_nombre) + ' · ' + estadoNombre(a.estado)">{{ iniciales(a.para_nombre) }}</span>
+                  }
+                  @if (asg.length > 3) { <span class="asig-mas">+{{ asg.length - 3 }}</span> }
+                </div>
+              }
             </div>
           </div>
 
@@ -375,24 +395,6 @@
               </div>
             }
 
-            @if (c.asig?.length) {
-              @let lista = c.asig ?? [];
-              <div class="asig-tag">
-                <span class="asig-t">Asignada a</span>
-                <div class="asig-av">
-                  @for (a of lista.slice(0, 3); track a.para_id) {
-                    <div class="asig-u" [title]="a.para_nombre + ' · ' + estadoNombre(a.estado)">
-                      <span class="cot-av a{{ tonoNombre(a.para_nombre) }}" [class.mia]="a.para_id === auth.usuario()?.id">
-                        {{ iniciales(a.para_nombre) }}
-                        <i class="asig-dot s-{{ a.estado }}"></i>
-                      </span>
-                      <small>{{ a.para_id === auth.usuario()?.id ? 'Tú' : primerNombre(a.para_nombre) }}</small>
-                    </div>
-                  }
-                  @if (lista.length > 3) { <span class="asig-mas">+{{ lista.length - 3 }}</span> }
-                </div>
-              </div>
-            }
 
             <div class="dat">
               @let ini = fechaPartes(c.fec_ini_cot);
@@ -505,21 +507,13 @@
                 }
 
                 @if (c.asig?.length) {
-                  @let lista = c.asig ?? [];
-                  <div class="asig-tag">
-                    <span class="asig-t">Asignada a</span>
-                    <div class="asig-av">
-                      @for (a of lista.slice(0, 3); track a.para_id) {
-                        <div class="asig-u" [title]="a.para_nombre + ' · ' + estadoNombre(a.estado)">
-                          <span class="cot-av a{{ tonoNombre(a.para_nombre) }}" [class.mia]="a.para_id === auth.usuario()?.id">
-                            {{ iniciales(a.para_nombre) }}
-                            <i class="asig-dot s-{{ a.estado }}"></i>
-                          </span>
-                          <small>{{ a.para_id === auth.usuario()?.id ? 'Tú' : primerNombre(a.para_nombre) }}</small>
-                        </div>
-                      }
-                      @if (lista.length > 3) { <span class="asig-mas">+{{ lista.length - 3 }}</span> }
-                    </div>
+                  @let asg = c.asig ?? [];
+                  <div class="asig-stack en-tabla" role="group" aria-label="Asignada a">
+                    @for (a of asg.slice(0, 3); track a.para_id) {
+                      <span class="cot-av a{{ tonoNombre(a.para_nombre) }} s-{{ a.estado }}"
+                            [title]="'Asignada a ' + (a.para_id === auth.usuario()?.id ? 'ti' : a.para_nombre) + ' · ' + estadoNombre(a.estado)">{{ iniciales(a.para_nombre) }}</span>
+                    }
+                    @if (asg.length > 3) { <span class="asig-mas">+{{ asg.length - 3 }}</span> }
                   </div>
                 }
               </td>
