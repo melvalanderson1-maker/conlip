@@ -9,7 +9,7 @@ from core.db import abrir_db
 from core.seguridad import requiere_permiso
 from datetime import datetime, timedelta
 
-from modules.coti_mayor.scraper_live import PERU, URL_BUSCADOR, config_proxy
+from modules.coti_mayor.scraper_live import PERU, PROXY_SEACE, URL_BUSCADOR, config_proxy
 from modules.coti_mayor import postores as postores_mod
 
 logger = logging.getLogger("coti_mayor")
@@ -45,6 +45,8 @@ ESTADO_SQL = """CASE
 END"""
 
 def _proxies_cffi():
+    if PROXY_SEACE:   # el mismo túnel que usa Coti Menor, tal cual (curl_cffi sí acepta socks5h)
+        return {"http": PROXY_SEACE, "https": PROXY_SEACE}
     c = config_proxy()
     if not c:
         return None
