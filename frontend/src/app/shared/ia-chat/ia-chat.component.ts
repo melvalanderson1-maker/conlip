@@ -144,21 +144,32 @@ interface Prep { estado: string; paginas?: number; fase?: string; pag?: number; 
     .tx { font-size: .88rem; line-height: 1.6; overflow-wrap: anywhere; }
     .m.u .tx { padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--p); color: #fff; }
     .m.err .tx { padding: 10px 13px; border-radius: 12px; background: color-mix(in srgb, var(--er) 14%, var(--b)); color: var(--er); }
-    .tx :is(p, ul, ol, h5, blockquote) { margin: 0 0 10px; } .tx :last-child { margin-bottom: 0; }
-    .tx ul, .tx ol { padding-left: 22px; } .tx li { margin-bottom: 3px; }
-    .tx h5 { font-size: .98rem; margin-top: 14px; }
-    .tx hr { border: 0; border-top: 1px solid var(--l); margin: 12px 0; }
-    .tx blockquote { padding: 8px 12px; border-left: 3px solid var(--mg); border-radius: 0 8px 8px 0; background: var(--ps); color: var(--t); }
-    .tx code { padding: 1px 5px; border-radius: 5px; background: var(--ps); font-size: .8rem; }
-    .tx .tw { overflow-x: auto; margin: 6px 0 12px; border: 1px solid var(--l); border-radius: 12px; }
-    .tx table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: .8rem; }
-    .tx th { padding: 9px 12px; background: var(--b2); color: var(--m); font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; text-align: left; border-bottom: 1px solid var(--l); white-space: nowrap; }
-    .tx td { padding: 9px 12px; vertical-align: top; border-bottom: 1px solid var(--l); line-height: 1.45; }
-    .tx tr:last-child td { border-bottom: 0; }
-    .tx tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--b2) 55%, transparent); }
-    .tx td:first-child { color: var(--m); font-weight: 700; white-space: nowrap; }
-    .tx a.cita { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--ps); color: var(--pt); font-size: .72rem; font-weight: 800; text-decoration: none; }
-    .tx a.cita:hover { background: var(--p); color: #fff; }
+    .tx ::ng-deep :is(p, ul, ol, h5, blockquote, .tw, .ojo, hr) { margin: 0 0 12px; }
+    .tx ::ng-deep :is(p, ul, ol, h5, blockquote, .tw, .ojo):last-child { margin-bottom: 0; }
+    .tx ::ng-deep b { font-weight: 700; }
+    .tx ::ng-deep :is(ul, ol) { padding-left: 22px; }
+    .tx ::ng-deep li { margin-bottom: 4px; }
+    .tx ::ng-deep li::marker { color: var(--mg); font-weight: 700; }
+    .tx ::ng-deep h5 { margin: 18px 0 8px; font-size: .95rem; font-weight: 800; }
+    .tx ::ng-deep hr { border: 0; border-top: 1px solid var(--l); }
+    .tx ::ng-deep blockquote { padding: 8px 12px; border-left: 3px solid var(--mg); border-radius: 0 8px 8px 0; background: var(--ps); }
+    .tx ::ng-deep code { padding: 1px 5px; border-radius: 5px; background: var(--ps); font-size: .8rem; }
+    /* Tabla tipo hoja de cálculo */
+    .tx ::ng-deep .tw { overflow-x: auto; border: 1px solid var(--l); border-radius: 12px; background: var(--b); box-shadow: 0 1px 3px rgb(0 0 0 / .06); }
+    .tx ::ng-deep table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .8rem; }
+    .tx ::ng-deep table.ancha { min-width: 620px; }
+    .tx ::ng-deep th { padding: 10px 12px; background: var(--b2); color: var(--m); font-size: .7rem; font-weight: 700; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--l); }
+    .tx ::ng-deep td { padding: 10px 12px; vertical-align: top; line-height: 1.45; border-bottom: 1px solid var(--l); }
+    .tx ::ng-deep :is(th, td) + :is(th, td) { border-left: 1px solid var(--l); }
+    .tx ::ng-deep tbody tr:last-child td { border-bottom: 0; }
+    .tx ::ng-deep tbody tr:hover td { background: color-mix(in srgb, var(--ps) 50%, transparent); }
+    .tx ::ng-deep td:first-child { color: var(--m); white-space: nowrap; }
+    .tx ::ng-deep :is(th, td).n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    /* Citas de página clicables */
+    .tx ::ng-deep a.cita { display: inline-flex; align-items: center; padding: 1px 8px; margin: 1px 2px; border-radius: 999px; background: var(--ps); color: var(--pt); font-size: .7rem; font-weight: 800; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+    .tx ::ng-deep a.cita:hover { background: var(--p); color: #fff; }
+    /* Caja de alerta "Ojo:" */
+    .tx ::ng-deep .ojo { padding: 10px 13px; border-radius: 10px; border-left: 3px solid #f59e0b; background: color-mix(in srgb, #f59e0b 12%, var(--b)); line-height: 1.55; }
     .acc { display: flex; flex-wrap: wrap; gap: 12px; } .m.u .acc { justify-content: flex-end; }
     .acc button { border: 0; background: none; color: var(--m); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; padding: 0; }
     .acc button:hover { color: var(--p); }
@@ -376,24 +387,38 @@ export class IaChatComponent implements OnDestroy {
     return this.esc(s)
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\[P[áa]gs?\.?\s*(\d+)[^\]]*\]/gi, '<a class="cita" href="#p$1">Pág. $1</a>');
+      // [Pág. 3], [Págs. 3 y 4], [Página 1 — archivo.pdf] -> una píldora por página
+      .replace(/\[P[áa]g(?:ina)?s?\.?\s*([^\]]*\d[^\]]*)\]/gi, (_t, g: string) =>
+        (g.split(/[—–-]\s*[A-Za-z]/)[0].match(/\d+/g) ?? []).slice(0, 4)
+          .map(n => `<a class="cita" href="#p${n}" title="Ir a la página ${n}">Pág. ${n}</a>`).join(' '));
   }
+
   private md(src: string): string {
     let o = '', lst = '', tb: string[] = [];
     const cl = () => { if (lst) { o += `</${lst}>`; lst = ''; } };
     const ct = () => {
-      if (!tb.length) return;
       const rows = tb.filter(r => !/^\s*\|[\s:\-|]+\|\s*$/.test(r));
-      const cells = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map(c => this.inl(c.trim()));
-      o += '<div class="tw"><table>' + rows.map((r, i) => `<tr>${cells(r).map(c => (i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join('')}</tr>`).join('') + '</table></div>';
       tb = [];
+      if (!rows.length) return;
+      const celdas = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const head = celdas(rows[0]);
+      const body = rows.slice(1).map(celdas);
+      // columnas numéricas (cantidad, N.º, montos) se alinean a la derecha; los códigos no
+      const esNum = (c: string) => /^\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\s*%?$/.test(c.replace(/\*\*/g, ''));
+      const num = head.map((_, k) => body.length > 0 && body.every(f => !f[k] || f[k] === '—' || esNum(f[k])));
+      const cls = (k: number) => (num[k] ? ' class="n"' : '');
+      o += `<div class="tw"><table${head.length >= 5 ? ' class="ancha"' : ''}>`
+        + `<thead><tr>${head.map((c, k) => `<th${cls(k)}>${this.inl(c)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map(f => `<tr>${head.map((_, k) => `<td${cls(k)}>${this.inl(f[k] ?? '')}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div>';
     };
     for (const raw of src.split('\n')) {
       const l = raw.trimEnd();
       let m: RegExpExecArray | null;
       if (/^\s*\|/.test(l)) { cl(); tb.push(l); continue; }
       ct();
-      if ((m = /^\s*[-*•]\s+(.*)/.exec(l))) { if (lst !== 'ul') { cl(); o += '<ul>'; lst = 'ul'; } o += `<li>${this.inl(m[1])}</li>`; }
+      if (/^\s*\*\*(Ojo|Importante|Atención)\b/i.test(l)) { cl(); o += `<div class="ojo">${this.inl(l.trim())}</div>`; }
+      else if ((m = /^\s*[-*•]\s+(.*)/.exec(l))) { if (lst !== 'ul') { cl(); o += '<ul>'; lst = 'ul'; } o += `<li>${this.inl(m[1])}</li>`; }
       else if ((m = /^\s*\d+[.)]\s+(.*)/.exec(l))) { if (lst !== 'ol') { cl(); o += '<ol>'; lst = 'ol'; } o += `<li>${this.inl(m[1])}</li>`; }
       else if ((m = /^#{1,4}\s+(.*)/.exec(l))) { cl(); o += `<h5>${this.inl(m[1])}</h5>`; }
       else if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { cl(); o += '<hr>'; }

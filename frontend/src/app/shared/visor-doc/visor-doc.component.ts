@@ -57,7 +57,9 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
             }
             @switch (tipo()) {
               @case ('pdf') {
-                @if (pdfUrl(); as u) { <iframe [src]="u" [title]="nombre()" (load)="cargando.set(false)"></iframe> }
+                @for (v of [pdfVer()]; track v) {
+                  @if (pdfUrl(); as u) { <iframe [src]="u" [title]="nombre()" (load)="cargando.set(false)"></iframe> }
+                }
               }
               @case ('imagen') { <img [src]="url()" [alt]="nombre()" (load)="cargando.set(false)" (error)="cargando.set(false)" /> }
               @case ('docx') {
@@ -137,6 +139,7 @@ export class VisorDocComponent {
   readonly chat = signal(false);
   readonly tab = signal<'doc' | 'chat'>('doc');
   readonly frag = signal('');
+  readonly pdfVer = signal(0);
   readonly cargando = signal(true);
   readonly error = signal(false);
   readonly host = viewChild<ElementRef<HTMLElement>>('docxHost');
@@ -170,8 +173,11 @@ export class VisorDocComponent {
   }
 
   irPagina(n: number): void {
-    this.frag.set(`page=${n}&k=${Date.now() % 100000}`);
-    this.tab.set('doc');
+    if (this.tipo() !== 'pdf' || n < 1) return;
+    this.frag.set(`page=${n}`);
+    this.pdfVer.update(v => v + 1);   // recrea el iframe -> abre directo en esa página
+    this.cargando.set(true);
+    this.tab.set('doc');              // en móvil cambia a la pestaña Documento
   }
 
   private async pintar(el: HTMLElement, url: string, nombre: string, id: number | string | null, idc: number | null): Promise<void> {
