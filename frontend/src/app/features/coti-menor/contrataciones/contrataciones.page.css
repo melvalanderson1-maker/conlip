@@ -902,3 +902,49 @@ b { font-weight: 700; }
 .asig-u small { color: var(--muted); }
 .asig-dot { border-color: var(--surface); }
 .asig-mas { color: var(--vio); }
+
+
+
+
+/* =====================================================
+   Layout: filtros a la izquierda, "Mis líneas" al costado
+   ===================================================== */
+.f-izq { display: grid; gap: 10px; min-width: 0; }
+
+@media (min-width: 761px) {
+  .f-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 330px); gap: 10px 20px; align-items: start; }
+  .f-izq .cotbar { margin-left: 0; justify-content: flex-start; flex: 0 1 auto; }
+}
+
+/* Bloque compacto (sin caja, solo un separador lateral) */
+.f-extra .lineas {
+  display: grid; gap: 8px; align-content: start; min-width: 0; margin: 0;
+  padding: 0 0 0 20px; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0;
+}
+.f-extra .ln-head { margin: 0; flex-wrap: nowrap; }
+.f-extra .ln-t { font-size: .8rem; white-space: nowrap; }
+.f-extra .ln-new { height: 30px; padding: 0 12px; font-size: .74rem; flex: none; }
+
+/* Chips: se acomodan en pocas filas, con scroll si son muchas */
+.f-extra .ln-list { flex-wrap: wrap; gap: 6px; max-height: 76px; overflow-y: auto; overflow-x: hidden; padding: 0; }
+.f-extra .ln-all, .f-extra .ln { height: 30px; }
+.f-extra .ln-all { padding: 0 13px; font-size: .76rem; }
+.f-extra .ln-b { padding: 0 6px 0 12px; font-size: .76rem; }
+
+/* Estado vacío en una sola fila corta */
+.f-extra .ln-vacio { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; border-radius: 12px; }
+.f-extra .ln-vacio p { flex: none; min-width: 0; font-size: .76rem; line-height: 1.35; color: var(--muted); }
+.f-extra .ln-auto { height: 32px; padding: 0 14px; font-size: .76rem; width: 100%; }
+
+/* Pantallas medianas: las líneas bajan, en una sola franja delgada */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .f-extra { grid-template-columns: minmax(0, 1fr); }
+  .f-extra .lineas { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Móvil: dentro del panel plegable "Filtros" */
+@media (max-width: 760px) {
+  .f-extra .lineas { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .f-extra .ln-head { flex-direction: row; align-items: center; }
+  .f-extra .ln-new { width: auto; }
+}

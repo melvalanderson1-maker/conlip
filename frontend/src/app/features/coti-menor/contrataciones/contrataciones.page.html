@@ -75,6 +75,7 @@
     </div>
 
     <div class="f-extra">
+     <div class="f-izq">
       <div class="f-row f-sec">
         <div class="seg" role="group" aria-label="Estado">
           @for (s of estados; track s.value) {
@@ -123,59 +124,21 @@
           </button>
         </div>
       }
-    </div>
+     </div>
 
-    @if (sync(); as s) {
-      <div class="syncp" [class.ok]="s.estado === 'ok'" [class.err]="s.estado === 'error'" role="status" aria-live="polite">
-        <span class="syncp-ico">
-          @if (s.estado === 'ok') {
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
-          } @else if (s.estado === 'error') {
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
-          } @else {
-            <i class="syncp-spin"></i>
-          }
-        </span>
-        <div class="syncp-txt">
-          <b>{{ s.estado === 'ok' ? '¡Sincronización completada!' : s.estado === 'error' ? 'No se pudo sincronizar' : 'Sincronizando con SEACE' }}</b>
-          <span>{{ s.mensaje }}</span>
-          @if (s.estado === 'corriendo') {
-            <div class="syncp-bar"><i [style.width.%]="s.pct"></i></div>
-            <small>
-              <span [class.hecho]="s.pct >= 3" [class.act]="s.fase === 'conectando'">Conectando</span> ›
-              <span [class.hecho]="s.fase === 'guardando'" [class.act]="s.fase === 'buscando'">Buscando</span> ›
-              <span [class.act]="s.fase === 'guardando'">Guardando</span> ›
-              <span>Listo</span>
-            </small>
-          }
-          @if (s.estado === 'ok') {
-            <div class="syncp-res">
-              <span><b>{{ s.encontradas }}</b> cotizaciones</span>
-              <span><b>{{ s.nuevas }}</b> nuevas</span>
-            </div>
-          }
-        </div>
-        @if (s.estado !== 'corriendo') {
-          <button type="button" class="syncp-x" (click)="cerrarSync()" aria-label="Cerrar aviso">✕</button>
-        }
-      </div>
-    }
-
-
-
-        @if (!auth.esSuperadmin()) {
+     @if (!auth.esSuperadmin()) {
       <div class="lineas" aria-label="Líneas de negocio">
         <div class="ln-head">
           <span class="ln-t">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 13h18"/></svg>
             Mis líneas de negocio
           </span>
-          <button type="button" class="ln-new" (click)="abrirLinea()">+ Nueva línea</button>
+          <button type="button" class="ln-new" (click)="abrirLinea()">+ Nueva</button>
         </div>
 
         @if (filtros().length) {
           <div class="ln-list">
-            <button type="button" class="ln-all" [class.on]="filtroSel() === -1" (click)="setPlantilla(-1)">Todas mis líneas</button>
+            <button type="button" class="ln-all" [class.on]="filtroSel() === -1" (click)="setPlantilla(-1)">Todas</button>
             @for (f of filtros(); track f.id) {
               <span class="ln" [class.on]="filtroSel() === f.id">
                 <button type="button" class="ln-b" (click)="setPlantilla(f.id)"
@@ -191,7 +154,7 @@
           </div>
         } @else {
           <div class="ln-vacio">
-            <p>Crea una línea con las palabras de tu rubro y verás solo lo que te interesa. Te la podemos armar con lo que ya cotizaste.</p>
+            <p>Filtra solo lo de tu rubro con palabras clave.</p>
             <button type="button" class="ln-auto" (click)="abrirLinea(undefined, true)">Crear desde mi historial</button>
           </div>
         }
@@ -293,7 +256,45 @@
           </div>
         }
       </div>
+     }
+    </div>
+
+    @if (sync(); as s) {
+      <div class="syncp" [class.ok]="s.estado === 'ok'" [class.err]="s.estado === 'error'" role="status" aria-live="polite">
+        <span class="syncp-ico">
+          @if (s.estado === 'ok') {
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+          } @else if (s.estado === 'error') {
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+          } @else {
+            <i class="syncp-spin"></i>
+          }
+        </span>
+        <div class="syncp-txt">
+          <b>{{ s.estado === 'ok' ? '¡Sincronización completada!' : s.estado === 'error' ? 'No se pudo sincronizar' : 'Sincronizando con SEACE' }}</b>
+          <span>{{ s.mensaje }}</span>
+          @if (s.estado === 'corriendo') {
+            <div class="syncp-bar"><i [style.width.%]="s.pct"></i></div>
+            <small>
+              <span [class.hecho]="s.pct >= 3" [class.act]="s.fase === 'conectando'">Conectando</span> ›
+              <span [class.hecho]="s.fase === 'guardando'" [class.act]="s.fase === 'buscando'">Buscando</span> ›
+              <span [class.act]="s.fase === 'guardando'">Guardando</span> ›
+              <span>Listo</span>
+            </small>
+          }
+          @if (s.estado === 'ok') {
+            <div class="syncp-res">
+              <span><b>{{ s.encontradas }}</b> cotizaciones</span>
+              <span><b>{{ s.nuevas }}</b> nuevas</span>
+            </div>
+          }
+        </div>
+        @if (s.estado !== 'corriendo') {
+          <button type="button" class="syncp-x" (click)="cerrarSync()" aria-label="Cerrar aviso">✕</button>
+        }
+      </div>
     }
+
 
     @if (filtrosActivos().length) {
       <div class="fchips" aria-label="Filtros activos">
