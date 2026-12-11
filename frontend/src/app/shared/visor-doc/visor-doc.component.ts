@@ -1,7 +1,8 @@
 import {
-  ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild,
+  ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { API } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { IaChatComponent } from '../ia-chat/ia-chat.component';
@@ -57,8 +58,12 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
             }
             @switch (tipo()) {
               @case ('pdf') {
-                @for (v of [pdfVer()]; track v) {
-                  @if (pdfUrl(); as u) { <iframe [src]="u" [title]="nombre()" (load)="cargando.set(false)"></iframe> }
+                @if (!pdfFallo()) {
+                  <div class="pdf-host" #pdfHost></div>
+                } @else {
+                  @for (v of [pdfVer()]; track v) {
+                    @if (pdfUrl(); as u) { <iframe [src]="u" [title]="nombre()" (load)="cargando.set(false)"></iframe> }
+                  }
                 }
               }
               @case ('imagen') { <img [src]="url()" [alt]="nombre()" (load)="cargando.set(false)" (error)="cargando.set(false)" /> }
@@ -109,6 +114,15 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
     .docx-host { align-self: stretch; justify-self: stretch; width: 100%; height: 100%; overflow: auto; }
     :host ::ng-deep .docx-host .docx-wrapper { background: transparent !important; padding: 16px !important; }
     :host ::ng-deep .docx-host .docx-wrapper > section.docx { margin: 0 auto 16px; box-shadow: 0 2px 12px rgb(0 0 0 / .2); }
+    /* Visor PDF propio (pdf.js) */
+    .pdf-host { position: relative; align-self: stretch; justify-self: stretch; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain;
+      display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px; }
+    :host ::ng-deep .pdf-host .pdf-pag { position: relative; flex: none; width: min(100%, 900px); background: #fff; border-radius: 2px;
+      box-shadow: 0 2px 12px rgb(0 0 0 / .2); outline: 4px solid transparent; outline-offset: 3px; transition: outline-color .35s; }
+    :host ::ng-deep .pdf-host .pdf-pag.flash { outline-color: var(--p); }
+    :host ::ng-deep .pdf-host .pdf-pag canvas { display: block; width: 100%; height: 100%; }
+    :host ::ng-deep .pdf-host .pdf-pag::after { content: 'Pág. ' attr(data-n); position: absolute; right: 8px; bottom: 8px; padding: 2px 8px;
+      border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: .68rem; font-weight: 700; pointer-events: none; }
     .pane { width: clamp(380px, 40vw, 660px); flex: none; min-height: 0; display: flex; border-left: 1px solid var(--l); }
     .carga { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 8px; background: var(--f); text-align: center; }
     .carga small { color: var(--m); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -120,11 +134,12 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
       .bg { padding: 0; } .visor { height: 100dvh; border-radius: 0; }
       .tabs { display: inline-flex; } .pane { width: 100%; border-left: 0; }
       .split.m-chat .body { display: none; } .split.m-doc .pane { display: none; }
+      .pdf-host { padding: 10px; gap: 12px; }
     }
     @media (prefers-reduced-motion: reduce) { * { animation-duration: 2s !important; } }
   `],
 })
-export class VisorDocComponent {
+export class VisorDocComponent implements OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly auth = inject(AuthService);
 
@@ -140,9 +155,15 @@ export class VisorDocComponent {
   readonly tab = signal<'doc' | 'chat'>('doc');
   readonly frag = signal('');
   readonly pdfVer = signal(0);
+  readonly pdfFallo = signal(false);
   readonly cargando = signal(true);
   readonly error = signal(false);
   readonly host = viewChild<ElementRef<HTMLElement>>('docxHost');
+  readonly pdfHost = viewChild<ElementRef<HTMLElement>>('pdfHost');
+
+  private pdfDoc: PDFDocumentProxy | null = null;
+  private obs: IntersectionObserver | null = null;
+  private pendiente = 0;
 
   readonly puedeChat = computed(() => !!this.id() && !!this.idContrato());
   readonly idNum = computed(() => Number(this.id() ?? 0));
@@ -158,6 +179,13 @@ export class VisorDocComponent {
       const c = this.conChat() && this.puedeChat();
       untracked(() => { this.chat.set(c); this.tab.set(c && window.innerWidth <= 900 ? 'chat' : 'doc'); });
     });
+    // PDF: se pinta con pdf.js para poder saltar a cualquier página
+    effect(() => {
+      const h = this.pdfHost();
+      if (this.tipo() !== 'pdf' || !h) return;
+      const u = this.url();
+      untracked(() => { void this.cargarPdf(h.nativeElement, u); });
+    });
     effect(() => {
       const h = this.host();
       if (this.tipo() !== 'docx' || !h) return;
@@ -166,20 +194,97 @@ export class VisorDocComponent {
     });
   }
 
+  ngOnDestroy(): void {
+    this.obs?.disconnect();
+    void this.pdfDoc?.destroy();
+  }
+
   alternarChat(): void {
     const on = !this.chat();
     this.chat.set(on);
     this.tab.set(on && window.innerWidth <= 900 ? 'chat' : 'doc');
   }
 
+  /** Clic en una cita "Pág. N" del chat */
   irPagina(n: number): void {
     if (this.tipo() !== 'pdf' || n < 1) return;
-    this.frag.set(`page=${n}`);
-    this.pdfVer.update(v => v + 1);   // recrea el iframe -> abre directo en esa página
-    this.cargando.set(true);
-    this.tab.set('doc');              // en móvil cambia a la pestaña Documento
+    this.tab.set('doc');                       // en móvil cambia a la pestaña Documento
+    if (this.pdfFallo()) {                     // respaldo: visor del navegador
+      this.frag.set(`page=${n}`);
+      this.pdfVer.update(v => v + 1);
+      this.cargando.set(true);
+      return;
+    }
+    setTimeout(() => this.irA(n), 60);         // deja que el panel se muestre antes de medir
   }
 
+  // ---------- Visor PDF con pdf.js ----------
+  private async cargarPdf(el: HTMLElement, url: string): Promise<void> {
+    this.obs?.disconnect();
+    try { await this.pdfDoc?.destroy(); } catch { /* nada */ }
+    this.pdfDoc = null;
+    el.innerHTML = '';
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+      const doc = await pdfjs.getDocument({ url, isEvalSupported: false }).promise;
+      this.pdfDoc = doc;
+      this.obs = new IntersectionObserver((ents) => {
+        for (const e of ents) {
+          if (!e.isIntersecting) continue;
+          this.obs?.unobserve(e.target);
+          void this.pintarPag(e.target as HTMLElement);
+        }
+      }, { root: el, rootMargin: '900px 0px' });
+      for (let i = 1; i <= doc.numPages; i++) {
+        const vp = (await doc.getPage(i)).getViewport({ scale: 1 });
+        const d = document.createElement('div');
+        d.className = 'pdf-pag';
+        d.dataset['n'] = String(i);
+        d.style.aspectRatio = `${vp.width} / ${vp.height}`;
+        el.appendChild(d);
+        this.obs.observe(d);
+        if (i === 1) this.cargando.set(false);
+      }
+      if (this.pendiente) this.irA(this.pendiente);
+    } catch (e) {
+      console.warn('pdf.js no pudo abrir el PDF; se usa el visor del navegador', e);
+      this.pdfFallo.set(true);
+    }
+  }
+
+  private async pintarPag(d: HTMLElement): Promise<void> {
+    const doc = this.pdfDoc;
+    if (!doc || d.querySelector('canvas')) return;
+    const p = await doc.getPage(Number(d.dataset['n']));
+    const base = p.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = p.getViewport({ scale: ((d.clientWidth || 800) / base.width) * dpr });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width);
+    c.height = Math.floor(vp.height);
+    d.appendChild(c);
+    await p.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise;
+  }
+
+  /** Desliza el visor hasta la hoja n y la resalta */
+  private irA(n: number): void {
+    const host = this.pdfHost()?.nativeElement;
+    if (this.pdfDoc && n > this.pdfDoc.numPages) return;
+    const pag = host?.querySelector<HTMLElement>(`.pdf-pag[data-n="${n}"]`);
+    if (!host || !pag) { this.pendiente = n; return; }   // aún cargando: salta cuando termine
+    this.pendiente = 0;
+    const destino = pag.offsetTop - 12;
+    const lejos = host.clientHeight * 3;
+    if (Math.abs(host.scrollTop - destino) > lejos) {    // muy lejos: salta cerca y termina suave
+      host.scrollTop = destino > host.scrollTop ? destino - host.clientHeight : destino + host.clientHeight;
+    }
+    host.scrollTo({ top: destino, behavior: 'smooth' });
+    pag.classList.add('flash');
+    setTimeout(() => pag.classList.remove('flash'), 1400);
+  }
+
+  // ---------- Word ----------
   private async pintar(el: HTMLElement, url: string, nombre: string, id: number | string | null, idc: number | null): Promise<void> {
     this.error.set(false);
     try {
