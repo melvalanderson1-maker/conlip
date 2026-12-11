@@ -36,7 +36,7 @@ REGLAS DE TABLAS:
 - Copia los valores tal como están en el documento: nombres, códigos, cantidades, unidades de medida, medidas, gramajes, normas y marcas.
 - Una fila por registro; no uses saltos de línea ni el carácter "|" dentro de una celda.
 - Si a una fila le falta un dato, escribe "—". Si a TODAS les falta, elimina esa columna.
-- La última columna se llama "Pág." y solo contiene la cita, por ejemplo [Pág. 2]. En Word usa la columna "Apartado" con el numeral (ej.: 6.1).
+- La última columna se llama "Pág." y solo contiene la cita, por ejemplo [Pág. 2].
 
 COLUMNAS SEGÚN LA PREGUNTA:
 - Especificaciones técnicas / ítems: | N.º | Código | Descripción | Cantidad | U.M. | Características mínimas | Pág. |
@@ -178,11 +178,11 @@ async def preparar(d: PrepIn, yo: dict = Depends(VER)):
 
 @router.get("/documento/vista/{id_archivo}")
 async def vista_word(id_archivo: int, yo: dict = Depends(VER)):
-    """Word antiguo ya convertido a .docx (para mostrarlo en pantalla)."""
+    """Word ya convertido a PDF (para mostrarlo en pantalla con pdf.js)."""
     b = await asyncio.to_thread(docs.vista, id_archivo)
     if not b:
         raise HTTPException(404, "Aún no hay vista de este documento.")
-    return Response(content=b, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    return Response(content=b, media_type="application/pdf")
 
 
 @router.post("/documento/chat")
@@ -195,7 +195,7 @@ async def chat(d: ChatIn, yo: dict = Depends(VER)):
         raise HTTPException(409, "El documento aún se está preparando. Espera unos segundos.")
     cfg = await ia.configuracion()
     cuerpo_doc = docs.recortar(doc["texto"], msgs[-1]["content"], ia.limite_chars(cfg["proveedor"]))
-    paginas = f"{doc['paginas']} páginas" if doc["paginas"] else "Word, sin paginación"
+    paginas = f"{doc['paginas']} páginas"
     system = [{"type": "text", "text": SISTEMA},
               {"type": "text", "text": f"DATOS DEL PROCESO:\n{ctx}\n\nDOCUMENTO ({paginas}):\n{cuerpo_doc}",
                "cache_control": {"type": "ephemeral"}}]

@@ -137,7 +137,8 @@ interface Prep { estado: string; paginas?: number; fase?: string; pag?: number; 
     .centro small { color: var(--m); font-size: .8rem; max-width: 300px; }
     .spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ps); border-top-color: var(--p); animation: g .8s linear infinite; }
     @keyframes g { to { transform: rotate(360deg); } }
-    .gia-bot { width: 190px; max-width: 60%; height: auto; object-fit: contain; }
+    .gia-bot { width: min(340px, 85%); max-height: 48dvh; height: auto; object-fit: contain; }
+    @media (max-width: 520px) { .gia-bot { width: min(260px, 80%); max-height: 40dvh; } }
     .bienv { display: grid; gap: 4px; }
     .hi { font-size: 1.25rem; } .sub { color: var(--mg); font-weight: 700; font-size: .86rem; }
     .bienv p { margin: 8px 0 0; color: var(--m); font-size: .84rem; }
@@ -250,10 +251,13 @@ export class IaChatComponent implements OnDestroy {
     this.sondear(g);
   }
 
+  private fallos = 0;
+
   private sondear(g: number): void {
     this.http.post<Prep>(`${API}/ia/documento/preparar`, { id_contrato: this.idContrato(), id_archivo: this.idArchivo() }).subscribe({
       next: (r) => {
         if (g !== this.gen) return;
+        this.fallos = 0;
         if (r.estado === 'procesando') {
           this.progreso.set(this.textoProgreso(r));
           this.timer = setTimeout(() => this.sondear(g), 1500);
@@ -264,6 +268,8 @@ export class IaChatComponent implements OnDestroy {
       },
       error: (e) => {
         if (g !== this.gen) return;
+        if (++this.fallos <= 3) { this.timer = setTimeout(() => this.sondear(g), 2000); return; }
+        this.fallos = 0;
         this.errorMsg.set(typeof e?.error?.detail === 'string' ? e.error.detail : 'Error de conexión.');
         this.estado.set('error');
       },
@@ -293,41 +299,54 @@ export class IaChatComponent implements OnDestroy {
     if (!q || this.escribiendo() || this.estado() !== 'listo') return;
     this.entrada.set('');
     this.menuPl.set(false);
-    const hist = [...this.msgs().filter(m => !m.error && m.texto.trim()), { rol: 'user' as const, texto: q.slice(0, 4000) }];
+    const hist: Msg[] = [...this.msgs().filter(m => !m.error && m.texto.trim()), { rol: 'user', texto: q.slice(0, 4000) }];
     this.msgs.set([...this.msgs(), { rol: 'user', texto: q }, { rol: 'assistant', texto: '' }]);
     this.escribiendo.set(true);
     this.bajar();
     this.ctl = new AbortController();
     try {
-      const r = await fetch(`${API}/ia/documento/chat`, {
-        method: 'POST', signal: this.ctl.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token() ?? ''}` },
-        body: JSON.stringify({ id_contrato: this.idContrato(), id_archivo: this.idArchivo(), mensajes: hist }),
-      });
-      if (!r.ok || !r.body) {
-        const e = await r.json().catch(() => null);
-        throw new Error(typeof e?.detail === 'string' ? e.detail : 'No se pudo consultar a GIA.');
-      }
-      const rd = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { done, value } = await rd.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i: number;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const ev = buf.slice(0, i); buf = buf.slice(i + 2);
-          if (!ev.startsWith('data: ')) continue;
-          const j = JSON.parse(ev.slice(6));
-          if (j.t) { this.agregar(j.t); this.bajar(); }
-          if (j.error) throw new Error(j.error);
+      for (let intento = 0; ; intento++) {
+        try {
+          await this.pedir(hist);
+          break;
+        } catch (e: any) {
+          const sinTexto = !this.msgs()[this.msgs().length - 1]?.texto;
+          if (e?.name === 'AbortError' || intento >= 2 || !sinTexto) throw e;
+          await new Promise(r => setTimeout(r, 1500 * (intento + 1)));   // hasta 2 reintentos en silencio
         }
       }
     } catch (e: any) {
       if (e?.name !== 'AbortError') this.fallar(e?.message ?? 'Error inesperado.');
     } finally {
       this.escribiendo.set(false);
+    }
+  }
+
+  private async pedir(hist: Msg[]): Promise<void> {
+    const r = await fetch(`${API}/ia/documento/chat`, {
+      method: 'POST', signal: this.ctl!.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token() ?? ''}` },
+      body: JSON.stringify({ id_contrato: this.idContrato(), id_archivo: this.idArchivo(), mensajes: hist }),
+    });
+    if (!r.ok || !r.body) {
+      const e = await r.json().catch(() => null);
+      throw new Error(typeof e?.detail === 'string' ? e.detail : 'No se pudo consultar a GIA.');
+    }
+    const rd = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!ev.startsWith('data: ')) continue;
+        const j = JSON.parse(ev.slice(6));
+        if (j.t) { this.agregar(j.t); this.bajar(); }
+        if (j.error) throw new Error(j.error);
+      }
     }
   }
 
@@ -392,6 +411,7 @@ export class IaChatComponent implements OnDestroy {
     return this.esc(s)
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\s*\[Doc(?:umento)?\]/gi, '')
       // [Pág. 3], [Págs. 3 y 4], [Página 1 — archivo.pdf] -> una píldora por página
       .replace(/\[P[áa]g(?:ina)?s?\.?\s*([^\]]*\d[^\]]*)\]/gi, (_t, g: string) =>
         (g.split(/[—–-]\s*[A-Za-z]/)[0].match(/\d+/g) ?? []).slice(0, 4)

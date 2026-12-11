@@ -69,27 +69,28 @@ def _descargar(id_archivo: int) -> bytes:
     return r[0]
 
 
-def _doc_a_docx(b: bytes) -> bytes:
-    """Word antiguo (.doc) -> .docx con LibreOffice."""
+def _word_a_pdf(b: bytes) -> bytes:
+    """Word (.doc o .docx) -> PDF con LibreOffice.
+    Ese PDF es la fuente única: de él salen el texto por página (chat) y la vista (visor)."""
+    ext = "doc" if b[:4] == b"\xd0\xcf\x11\xe0" else "docx"
     with tempfile.TemporaryDirectory() as d:
-        src = os.path.join(d, "in.doc")
+        src = os.path.join(d, f"in.{ext}")
         with open(src, "wb") as f:
             f.write(b)
         try:
             subprocess.run(
                 ["soffice", "--headless", "--norestore", f"-env:UserInstallation=file://{d}/perfil",
-                 "--convert-to", "docx", "--outdir", d, src],
-                check=True, timeout=120, capture_output=True)
+                 "--convert-to", "pdf", "--outdir", d, src],
+                check=True, timeout=180, capture_output=True)
         except FileNotFoundError:
-            raise DocError("El conversor de Word antiguo no está instalado en el servidor.")
+            raise DocError("El conversor de Word no está instalado en el servidor.")
         except subprocess.SubprocessError:
-            raise DocError("No se pudo convertir el Word antiguo.")
-        out = os.path.join(d, "in.docx")
+            raise DocError("No se pudo convertir el Word a PDF.")
+        out = os.path.join(d, "in.pdf")
         if not os.path.isfile(out):
-            raise DocError("No se pudo convertir el Word antiguo.")
+            raise DocError("No se pudo convertir el Word a PDF.")
         with open(out, "rb") as f:
             return f.read()
-
 
 def _sql(sql: str, params=()):
     con = abrir_db()
@@ -131,25 +132,23 @@ def _procesar(id_archivo: int, id_contrato: int) -> None:
     _prog(id_archivo, fase="descargando")
     b = _descargar(id_archivo)
     vista = None
-    if b[:4] == b"\xd0\xcf\x11\xe0":          # Word antiguo (OLE)
+    if b[:4] == b"\xd0\xcf\x11\xe0" or b[:2] == b"PK":   # Word (.doc u .docx) -> PDF
         _prog(id_archivo, fase="convirtiendo")
-        b = _doc_a_docx(b)
-        vista = b
+        b = _word_a_pdf(b)
+        vista = b                                          # el visor mostrará este mismo PDF
     _prog(id_archivo, fase="leyendo")
-    es_word = b[:2] == b"PK"
     pags = _extraer(b)
-    if not es_word:
-        vacias = [i for i, p in enumerate(pags) if len(p) < 40]
-        if vacias and len(vacias) >= max(1, int(len(pags) * 0.3)):   # escaneado (o casi)
-            _ocr_paginas(b, vacias[:MAX_PAG_OCR], pags, id_archivo)
-    texto = pags[0] if es_word else "\n\n".join(f"[Pág. {i}]\n{p}" for i, p in enumerate(pags, 1) if p)
+    vacias = [i for i, p in enumerate(pags) if len(p) < 40]
+    if vacias and len(vacias) >= max(1, int(len(pags) * 0.3)):   # escaneado (o casi)
+        _ocr_paginas(b, vacias[:MAX_PAG_OCR], pags, id_archivo)
+    texto = "\n\n".join(f"[Pág. {i}]\n{p}" for i, p in enumerate(pags, 1) if p)
     estado = "ok" if len(texto.strip()) >= 80 else "sin_texto_ocr"
     _sql(
         """INSERT INTO ia_documentos (id_archivo, id_contrato, paginas, texto, estado, vista)
            VALUES (?,?,?,?,?,?)
            ON CONFLICT (id_archivo) DO UPDATE SET paginas=EXCLUDED.paginas, texto=EXCLUDED.texto,
                 estado=EXCLUDED.estado, vista=EXCLUDED.vista""",
-        (id_archivo, id_contrato, 0 if es_word else len(pags), texto if estado == "ok" else "", estado, vista))
+        (id_archivo, id_contrato, len(pags), texto if estado == "ok" else "", estado, vista))
 
 
 def _tomar():

@@ -56,7 +56,7 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
             @if (mostrarCarga()) {
               <div class="carga" role="status"><i class="spin"></i><b>Abriendo documento…</b><small>{{ nombre() }}</small></div>
             }
-            @switch (tipo()) {
+            @switch (modo()) {
               @case ('pdf') {
                 @if (!pdfFallo()) {
                   <div class="pdf-host" #pdfHost></div>
@@ -114,6 +114,7 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
     .docx-host { align-self: stretch; justify-self: stretch; width: 100%; height: 100%; overflow: auto; }
     :host ::ng-deep .docx-host .docx-wrapper { background: transparent !important; padding: 16px !important; }
     :host ::ng-deep .docx-host .docx-wrapper > section.docx { margin: 0 auto 16px; box-shadow: 0 2px 12px rgb(0 0 0 / .2); }
+    :host ::ng-deep .docx-host .docx-wrapper > section.docx.flash { outline: 4px solid var(--p); outline-offset: 3px; }
     /* Visor PDF propio (pdf.js) */
     .pdf-host { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
       display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px; }
@@ -158,14 +159,21 @@ export class VisorDocComponent implements OnDestroy {
   readonly pdfFallo = signal(false);
   readonly cargando = signal(true);
   readonly error = signal(false);
+  readonly wordFallo = signal(false);
   readonly host = viewChild<ElementRef<HTMLElement>>('docxHost');
   readonly pdfHost = viewChild<ElementRef<HTMLElement>>('pdfHost');
 
   private pdfDoc: PDFDocumentProxy | null = null;
   private obs: IntersectionObserver | null = null;
   private pendiente = 0;
+  private blobUrl: string | null = null;
 
   readonly puedeChat = computed(() => !!this.id() && !!this.idContrato());
+  /** Word con datos del contrato -> se muestra como PDF (mismas páginas que el chat). Si falla, vuelve a docx-preview */
+  readonly modo = computed<'pdf' | 'imagen' | 'docx' | 'otro'>(() => {
+    const t = this.tipo();
+    return t === 'docx' && this.puedeChat() && !this.wordFallo() ? 'pdf' : t;
+  });
   readonly idNum = computed(() => Number(this.id() ?? 0));
   readonly mostrarCarga = computed(() => this.cargando() && this.tipo() !== 'otro');
   readonly pdfUrl = computed<SafeResourceUrl | null>(() => {
@@ -179,16 +187,16 @@ export class VisorDocComponent implements OnDestroy {
       const c = this.conChat() && this.puedeChat();
       untracked(() => { this.chat.set(c); this.tab.set(c && window.innerWidth <= 900 ? 'chat' : 'doc'); });
     });
-    // PDF: se pinta con pdf.js para poder saltar a cualquier página
+    // PDF (y Word convertido a PDF): se pinta con pdf.js para poder saltar a cualquier página
     effect(() => {
       const h = this.pdfHost();
-      if (this.tipo() !== 'pdf' || !h) return;
-      const u = this.url();
-      untracked(() => { void this.cargarPdf(h.nativeElement, u); });
+      if (this.modo() !== 'pdf' || !h) return;
+      this.url(); this.id(); this.idContrato();
+      untracked(() => { void this.abrirPdf(h.nativeElement); });
     });
     effect(() => {
       const h = this.host();
-      if (this.tipo() !== 'docx' || !h) return;
+      if (this.modo() !== 'docx' || !h) return;
       const u = this.url(), n = this.nombre(), id = this.id(), ic = this.idContrato();
       untracked(() => { void this.pintar(h.nativeElement, u, n, id, ic); });
     });
@@ -197,6 +205,7 @@ export class VisorDocComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.obs?.disconnect();
     void this.pdfDoc?.destroy();
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
   }
 
   alternarChat(): void {
@@ -208,8 +217,11 @@ export class VisorDocComponent implements OnDestroy {
   /** Clic en una cita "Pág. N" del chat */
   irPagina(n: number): void {
     console.log('[GIA] ir a página', n, '| tipo:', this.tipo(), '| visor:', this.pdfFallo() ? 'navegador (iframe)' : 'pdf.js');
-    if (this.tipo() !== 'pdf' || n < 1) return;
+    if (n < 1) return;
     this.tab.set('doc');                       // en móvil cambia a la pestaña Documento
+    const m = this.modo();
+    if (m === 'docx') { this.irWord(n); return; }
+    if (m !== 'pdf') return;
     if (this.pdfFallo()) {                     // respaldo: visor del navegador
       this.frag.set(`page=${n}`);
       this.pdfVer.update(v => v + 1);
@@ -219,7 +231,39 @@ export class VisorDocComponent implements OnDestroy {
     this.irA(n);
   }
 
+  /** Word: desliza hasta la hoja n y la resalta */
+  private irWord(n: number, intento = 0): void {
+    const host = this.host()?.nativeElement;
+    const hojas = host?.querySelectorAll<HTMLElement>('section.docx');
+    if (!host || !hojas?.length || host.clientHeight === 0) {
+      if (intento < 40) setTimeout(() => this.irWord(n, intento + 1), 100);
+      return;
+    }
+    const hoja = hojas[Math.min(n, hojas.length) - 1];
+    const destino = hoja.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop - 12;
+    host.scrollTo({ top: Math.max(0, destino), behavior: 'smooth' });
+    hoja.classList.remove('flash');
+    void hoja.offsetWidth;
+    hoja.classList.add('flash');
+    setTimeout(() => hoja.classList.remove('flash'), 1400);
+  }
+
   // ---------- Visor PDF con pdf.js ----------
+  private async abrirPdf(el: HTMLElement): Promise<void> {
+    let u = this.url();
+    if (this.tipo() === 'docx') {                 // Word: pide al backend el PDF ya convertido
+      try {
+        const blob = await vistaWordAntiguo(this.auth.token() ?? '', this.idContrato()!, Number(this.id()));
+        if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
+        this.blobUrl = URL.createObjectURL(blob);
+        u = this.blobUrl;
+      } catch {
+        this.wordFallo.set(true);                 // respaldo: docx-preview
+        return;
+      }
+    }
+    await this.cargarPdf(el, u);
+  }
   private async cargarPdf(el: HTMLElement, url: string): Promise<void> {
     this.obs?.disconnect();
     try { await this.pdfDoc?.destroy(); } catch { /* nada */ }
@@ -249,8 +293,9 @@ export class VisorDocComponent implements OnDestroy {
       }
       if (this.pendiente) this.irA(this.pendiente);
     } catch (e) {
-      console.warn('pdf.js no pudo abrir el PDF; se usa el visor del navegador', e);
-      this.pdfFallo.set(true);
+      console.warn('pdf.js no pudo abrir el PDF', e);
+      if (this.tipo() === 'docx') this.wordFallo.set(true);   // Word: vuelve a docx-preview
+      else this.pdfFallo.set(true);                           // PDF: visor del navegador
     }
   }
 
@@ -308,7 +353,7 @@ export class VisorDocComponent implements OnDestroy {
       }
       const { renderAsync } = await import('docx-preview');
       el.innerHTML = '';
-      await renderAsync(blob, el, undefined, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+      await renderAsync(blob, el, undefined, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: false });
     } catch {
       this.error.set(true);
     } finally {
