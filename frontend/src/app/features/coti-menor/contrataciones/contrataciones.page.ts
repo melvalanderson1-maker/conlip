@@ -241,7 +241,7 @@ constructor() {
 
     // Bloquea el scroll del fondo mientras haya drawer o modal abierto
     effect(() => {
-      document.body.style.overflow = this.sel() || this.visor() || this.cotizando() ? 'hidden' : '';
+      document.body.style.overflow = this.sel() || this.visor() || this.cotizando() || this.modalLinea() ? 'hidden' : '';
     });
 
         // Word: se dibuja dentro del visor (en el navegador, sin cargar al servidor)

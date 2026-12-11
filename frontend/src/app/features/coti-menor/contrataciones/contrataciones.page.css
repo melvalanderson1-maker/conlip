@@ -791,11 +791,7 @@ b { font-weight: 700; }
 .ln-auto { height: 38px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--pri); color: var(--on-pri); font-size: .82rem; font-weight: 700; transition: .15s; }
 .ln-auto:hover { background: var(--pri-h); }
 
-/* Editor integrado */
-.lineas .lm {
-  display: flex; flex-direction: column; width: 100%; max-height: none; margin: 0; overflow: hidden;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); animation: syncin .2s ease-out;
-}
+
 .lm-h { display: flex; justify-content: space-between; gap: 12px; padding: 16px 18px 6px; }
 .lm-h h3 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); }
 .lm-h p { margin: 4px 0 0; font-size: .8rem; color: var(--muted); }
@@ -861,3 +857,48 @@ b { font-weight: 700; }
   .ln-vacio { flex-direction: column; align-items: stretch; }
   .ln-auto { width: 100%; }
 }
+
+
+
+/* =====================================================
+   Modal de línea de negocio
+   ===================================================== */
+.lm-bg {
+  position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px;
+  background: var(--veil); backdrop-filter: blur(4px); animation: fade .18s;
+}
+.lm {
+  display: flex; flex-direction: column; width: min(920px, 100%); max-height: 92dvh; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 40px 100px -20px rgb(0 0 0 / .6); animation: pop .22s cubic-bezier(.2, .8, .2, 1);
+}
+.lm-body { overflow-y: auto; min-height: 0; }
+@media (max-width: 640px) {
+  .lm-bg { padding: 0; place-items: end center; }
+  .lm { max-height: 94dvh; border-radius: 22px 22px 0 0; border-bottom: 0; }
+}
+
+/* =====================================================
+   Cotizaciones a la derecha de Estado / Tipo, con sync pegado
+   ===================================================== */
+@media (min-width: 761px) {
+  .f-extra { justify-content: space-between; }
+  .cotbar { flex: 0 1 auto; margin-left: auto; justify-content: flex-end; }
+  .cot-sync { margin-left: 0; }
+}
+
+/* =====================================================
+   "Asignada a" con label flotante sobre el borde
+   ===================================================== */
+.asig-tag {
+  position: relative; display: flex; align-items: center; margin: 10px 0 0; padding: 16px 12px 8px;
+  background: var(--surface); border: 1px solid color-mix(in srgb, var(--vio) 45%, var(--line)); border-radius: 14px;
+}
+.asig-t {
+  position: absolute; top: -8px; left: 12px; max-width: none; padding: 0 8px; line-height: 16px;
+  background: var(--surface); color: var(--vio); font-size: .62rem; font-weight: 800;
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+}
+.asig-u small { color: var(--muted); }
+.asig-dot { border-color: var(--surface); }
+.asig-mas { color: var(--vio); }
