@@ -4,7 +4,7 @@ import logging
 import time
 from collections import defaultdict, deque
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -20,13 +20,21 @@ MAX_CHARS = 150_000
 POR_HORA, POR_MINUTO = 40, 6
 _USO: dict[int, deque] = defaultdict(deque)
 
-SISTEMA = """Eres el Copiloto de contrataciones públicas de Perú, un asistente para proveedores.
-Responde SIEMPRE en español, claro y directo.
-Reglas:
-- Usa solo el documento y los datos del proceso que se te entregan. Si algo no está, dilo: "No aparece en el documento". No inventes montos, plazos ni requisitos.
-- Cita la página de cada dato importante con el formato [Pág. N].
-- Usa listas y tablas en Markdown cuando ayuden. Sé breve: primero lo esencial.
-- Cuando des una recomendación, aclara que el proveedor debe verificar las bases oficiales."""
+SISTEMA = """Eres GIA, la guía de contrataciones públicas de Perú: ayudas a proveedores a ganar contratos con el Estado.
+Responde SIEMPRE en español, claro y profesional.
+
+FORMATO (la pantalla lo muestra en Markdown):
+- Empieza con UNA línea en negrita con la respuesta directa o la conclusión.
+- Si hay varios ítems, productos, requisitos, plazos o criterios, preséntalos en una TABLA Markdown con columnas claras (por ejemplo: N.º | Cantidad | Producto | Especificaciones | Entrega). Nunca los metas en un párrafo.
+- Una tabla por tema, sin cortar filas. Usa las mismas unidades y nombres que el documento.
+- Para pasos o recomendaciones usa listas numeradas cortas.
+- Si aporta, cierra con "**Ojo:**" y los riesgos o condiciones que podrían costarle dinero al proveedor.
+- Sin introducciones largas y sin repetir la pregunta.
+
+FUENTES:
+- Usa solo el documento y los datos del proceso. Si algo no está, escribe "No aparece en el documento". No inventes montos, plazos ni requisitos.
+- En PDF cita la página así: [Pág. N]. En Word no hay páginas: nombra el apartado (por ejemplo, numeral 6.1).
+- En recomendaciones importantes recuerda verificar las bases oficiales."""
 
 BASE = [
     ("Resumen en 30 segundos", "Resume este documento en máximo 8 viñetas: qué se compra, cantidades, plazo de entrega, lugar, forma de pago y cualquier fecha límite. Cita la página de cada dato."),
@@ -136,10 +144,18 @@ def _sse(o: dict) -> str:
 async def preparar(d: PrepIn, yo: dict = Depends(VER)):
     await _validar(d.id_contrato, d.id_archivo)
     try:
-        doc = await docs.preparar(d.id_archivo, d.id_contrato)
+        return await docs.estado(d.id_archivo, d.id_contrato)
     except docs.DocError as e:
         raise HTTPException(422, str(e))
-    return {"estado": doc["estado"], "paginas": doc["paginas"]}
+
+
+@router.get("/documento/vista/{id_archivo}")
+async def vista_word(id_archivo: int, yo: dict = Depends(VER)):
+    """Word antiguo ya convertido a .docx (para mostrarlo en pantalla)."""
+    b = await asyncio.to_thread(docs.vista, id_archivo)
+    if not b:
+        raise HTTPException(404, "Aún no hay vista de este documento.")
+    return Response(content=b, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
 @router.post("/documento/chat")
@@ -147,21 +163,14 @@ async def chat(d: ChatIn, yo: dict = Depends(VER)):
     ctx = await _validar(d.id_contrato, d.id_archivo)
     msgs = _normalizar(d.mensajes)
     _limitar(yo["id"])
-    try:
-        doc = await docs.preparar(d.id_archivo, d.id_contrato)
-    except docs.DocError as e:
-        raise HTTPException(422, str(e))
-    if doc["estado"] != "ok":
-        raise HTTPException(422, "Este documento es una imagen escaneada: todavía no se puede leer.")
+    doc = await docs.listo(d.id_archivo)
+    if not doc:
+        raise HTTPException(409, "El documento aún se está preparando. Espera unos segundos.")
     cfg = await ia.configuracion()
-    lim = ia.limite_chars(cfg["proveedor"])
-    cuerpo_doc = doc["texto"][:lim]
-    if len(doc["texto"]) > lim:
-        cuerpo_doc += ("\n\n[AVISO: el documento se recortó por el límite del proveedor de IA; "
-                       "si la respuesta depende de páginas posteriores, indícalo.]")
+    cuerpo_doc = docs.recortar(doc["texto"], msgs[-1]["content"], ia.limite_chars(cfg["proveedor"]))
+    paginas = f"{doc['paginas']} páginas" if doc["paginas"] else "Word, sin paginación"
     system = [{"type": "text", "text": SISTEMA},
-              {"type": "text",
-               "text": f"DATOS DEL PROCESO:\n{ctx}\n\nDOCUMENTO ({doc['paginas']} páginas):\n{cuerpo_doc}",
+              {"type": "text", "text": f"DATOS DEL PROCESO:\n{ctx}\n\nDOCUMENTO ({paginas}):\n{cuerpo_doc}",
                "cache_control": {"type": "ephemeral"}}]
 
     async def flujo():
@@ -180,7 +189,6 @@ async def chat(d: ChatIn, yo: dict = Depends(VER)):
 
     return StreamingResponse(flujo(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
 
 # ---------------- Plantillas de preguntas ----------------
 class PlantIn(BaseModel):

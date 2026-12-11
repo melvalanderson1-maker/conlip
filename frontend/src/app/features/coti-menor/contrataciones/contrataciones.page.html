@@ -813,6 +813,14 @@
             <iframe [src]="u" [title]="v.nombre" (load)="finCargaVisor()"></iframe>
           } @else if (v.tipo === 'imagen') {
             <img [src]="v.url" [alt]="v.nombre" (load)="finCargaVisor()" (error)="finCargaVisor()" />
+          } @else if (v.tipo === 'docx') {
+            <div class="docx-host" #docxHost></div>
+            @if (docxError()) {
+              <div class="v-fallback">
+                <p>No se pudo mostrar este Word en pantalla.</p>
+                <a class="btn primary" [href]="v.url" [attr.download]="v.nombre"><app-icon name="download" [size]="16" /> Descargar</a>
+              </div>
+            }
           } @else {
             <div class="v-fallback">
               <app-icon name="file" [size]="40" />

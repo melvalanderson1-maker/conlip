@@ -802,6 +802,18 @@ PASOS = [
                 creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
             )""",
             "CREATE INDEX IF NOT EXISTS ix_ia_uso_empresa ON ia_uso (empresa_id, creado_en DESC)",
+            "ALTER TABLE ia_documentos ADD COLUMN IF NOT EXISTS vista BYTEA",
+            """CREATE TABLE IF NOT EXISTS ia_cola (
+                id_archivo BIGINT PRIMARY KEY,
+                id_contrato BIGINT,
+                estado TEXT NOT NULL DEFAULT 'pendiente',
+                fase TEXT NOT NULL DEFAULT 'en_cola',
+                pag INTEGER NOT NULL DEFAULT 0,
+                total INTEGER NOT NULL DEFAULT 0,
+                error TEXT NOT NULL DEFAULT '',
+                creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
         ]
 
 

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -15,11 +15,15 @@ import { CotizarModalComponent } from '../cotizar/cotizar-modal.component';
 import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
 import { TiempoRealService } from '../../../core/tiempo-real.service';
+
+import { vistaWordAntiguo } from '../../../shared/visor-doc/visor-doc.component';
+
+
 import {
   AsigContrato, AsignacionesService, ESTADOS_ASIG, EstadoAsig, Miembro,
 } from '../asignaciones/asignaciones.service';
 
-type TipoVisor = 'pdf' | 'imagen' | 'otro';
+type TipoVisor = 'pdf' | 'imagen' | 'docx' | 'otro';
 interface Visor { nombre: string; url: string; tipo: TipoVisor; id?: string | number; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
 interface Chip { label: string; value: string; }
@@ -176,6 +180,8 @@ readonly auth: AuthService = inject(AuthService);
 
   /** Estado del asistente IA dentro del visor */
   readonly chatAbierto = signal<boolean>(false);
+  readonly docxHost = viewChild<ElementRef<HTMLElement>>('docxHost');
+  readonly docxError = signal<boolean>(false);
   readonly vistaMovil = signal<'doc' | 'chat'>('doc');
   readonly visorPagina = signal<string>('');
   readonly chatCtx = computed<{ idContrato: number; idArchivo: number; nombre: string } | null>(() => {
@@ -236,6 +242,14 @@ constructor() {
     // Bloquea el scroll del fondo mientras haya drawer o modal abierto
     effect(() => {
       document.body.style.overflow = this.sel() || this.visor() || this.cotizando() ? 'hidden' : '';
+    });
+
+        // Word: se dibuja dentro del visor (en el navegador, sin cargar al servidor)
+    effect(() => {
+      const v = this.visor();
+      const host = this.docxHost();
+      if (!v || v.tipo !== 'docx' || !host) return;
+      untracked(() => { void this.pintarDocx(v, host.nativeElement); });
     });
 
 // Refresca la lista y las estadísticas cada 5 minutos
@@ -610,6 +624,31 @@ abrirArchivo(a: any): void {
 }
 
 
+
+  private async pintarDocx(v: Visor, el: HTMLElement): Promise<void> {
+    this.docxError.set(false);
+    try {
+      let blob: Blob;
+      if (/\.doc$/i.test(v.nombre)) {
+        const idc = this.sel()?.id_contrato;
+        if (!idc || !v.id) throw new Error('sin datos');
+        blob = await vistaWordAntiguo(this.auth.token() ?? '', idc, Number(v.id));
+      } else {
+        const r = await fetch(v.url);
+        if (!r.ok) throw new Error('descarga');
+        blob = await r.blob();
+      }
+      const { renderAsync } = await import('docx-preview');
+      el.innerHTML = '';
+      await renderAsync(blob, el, undefined, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+    } catch {
+      this.docxError.set(true);
+    } finally {
+      this.finCargaVisor();
+    }
+  }
+
+
   /** Varita mágica: abre el documento con el asistente al costado */
   abrirArchivoIA(a: any): void {
     const nombre = this.archivoNombre(a);
@@ -682,6 +721,7 @@ abrirArchivo(a: any): void {
     const ext = nombre.split('.').pop()?.toLowerCase() ?? '';
     if (ext === 'pdf') return 'pdf';
     if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'imagen';
+    if (ext === 'docx' || ext === 'doc') return 'docx';
     return 'otro';
   }
 

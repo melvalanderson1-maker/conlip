@@ -75,6 +75,21 @@ services:
     healthcheck:
       disable: true
 
+  worker-ia:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        INSTALAR_NAVEGADOR: "0"
+        INSTALAR_OFFICE: "1"
+    command: ["python", "-m", "modules.ia.worker"]
+    environment:
+      <<: *entorno
+      SESION_REMOTA: "1"
+    mem_limit: 2g
+    healthcheck:
+      disable: true
+
   worker-menor:
     <<: *backend
     command: ["python", "worker.py", "menor", "sesion-menor"]

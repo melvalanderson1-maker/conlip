@@ -1,6 +1,11 @@
 import asyncio
 import io
 import logging
+import os
+import re
+import subprocess
+import tempfile
+import time
 
 from core.db import abrir_db
 
@@ -8,14 +13,19 @@ logger = logging.getLogger("ia_docs")
 # SUPUESTO: ruta de descarga con sesión (deducida de RUTA_ARCHIVOS en seace_cliente.py)
 RUTA_DESCARGA = "archivo/archivos-publico/descargar-archivo-contrato/{id}"
 MAX_BYTES = 30 * 1024 * 1024
-_SEM = asyncio.Semaphore(3)            # máximo 3 extracciones a la vez
-_LOCKS: dict[int, asyncio.Lock] = {}
+MAX_PAG_OCR = 40
+_TR = str.maketrans("áéíóúü", "aeiouu")
 
 
 class DocError(Exception):
     pass
 
 
+def norm(s: str) -> str:
+    return (s or "").lower().translate(_TR)
+
+
+# ======================= LADO WORKER (corre en el contenedor worker-ia) =======================
 def _paginas_pdf(b: bytes) -> list[str]:
     from pypdf import PdfReader
     r = PdfReader(io.BytesIO(b))
@@ -59,42 +69,193 @@ def _descargar(id_archivo: int) -> bytes:
     return r[0]
 
 
-def _leer(id_archivo: int):
+def _doc_a_docx(b: bytes) -> bytes:
+    """Word antiguo (.doc) -> .docx con LibreOffice."""
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "in.doc")
+        with open(src, "wb") as f:
+            f.write(b)
+        try:
+            subprocess.run(
+                ["soffice", "--headless", "--norestore", f"-env:UserInstallation=file://{d}/perfil",
+                 "--convert-to", "docx", "--outdir", d, src],
+                check=True, timeout=120, capture_output=True)
+        except FileNotFoundError:
+            raise DocError("El conversor de Word antiguo no está instalado en el servidor.")
+        except subprocess.SubprocessError:
+            raise DocError("No se pudo convertir el Word antiguo.")
+        out = os.path.join(d, "in.docx")
+        if not os.path.isfile(out):
+            raise DocError("No se pudo convertir el Word antiguo.")
+        with open(out, "rb") as f:
+            return f.read()
+
+
+def _sql(sql: str, params=()):
+    con = abrir_db()
+    try:
+        return con.execute(sql, params)
+    finally:
+        con.close()
+
+
+def _prog(id_archivo: int, fase=None, pag=None, total=None) -> None:
+    sets, args = ["actualizado_en=now()"], []
+    for col, val in (("fase", fase), ("pag", pag), ("total", total)):
+        if val is not None:
+            sets.append(f"{col}=?")
+            args.append(val)
+    _sql(f"UPDATE ia_cola SET {', '.join(sets)} WHERE id_archivo=?", (*args, id_archivo))
+
+
+def _ocr_paginas(b: bytes, idxs: list[int], pags: list[str], id_archivo: int) -> None:
+    try:
+        import pypdfium2 as pdfium
+        import pytesseract
+    except ImportError:
+        raise DocError("El lector de documentos escaneados no está instalado en el servidor.")
+    _prog(id_archivo, fase="ocr", pag=0, total=len(idxs))
+    pdf = pdfium.PdfDocument(b)
+    for k, i in enumerate(idxs, 1):
+        try:
+            img = pdf[i].render(scale=2.5).to_pil().convert("L")
+            pags[i] = pytesseract.image_to_string(img, lang="spa", config="--oem 1", timeout=90).strip()
+        except pytesseract.TesseractNotFoundError:
+            raise DocError("Falta instalar Tesseract en el servidor.")
+        except Exception as e:
+            logger.warning("OCR página %s falló: %s", i + 1, e)
+        _prog(id_archivo, pag=k)
+
+
+def _procesar(id_archivo: int, id_contrato: int) -> None:
+    _prog(id_archivo, fase="descargando")
+    b = _descargar(id_archivo)
+    vista = None
+    if b[:4] == b"\xd0\xcf\x11\xe0":          # Word antiguo (OLE)
+        _prog(id_archivo, fase="convirtiendo")
+        b = _doc_a_docx(b)
+        vista = b
+    _prog(id_archivo, fase="leyendo")
+    es_word = b[:2] == b"PK"
+    pags = _extraer(b)
+    if not es_word:
+        vacias = [i for i, p in enumerate(pags) if len(p) < 40]
+        if vacias and len(vacias) >= max(1, int(len(pags) * 0.3)):   # escaneado (o casi)
+            _ocr_paginas(b, vacias[:MAX_PAG_OCR], pags, id_archivo)
+    texto = pags[0] if es_word else "\n\n".join(f"[Pág. {i}]\n{p}" for i, p in enumerate(pags, 1) if p)
+    estado = "ok" if len(texto.strip()) >= 80 else "sin_texto_ocr"
+    _sql(
+        """INSERT INTO ia_documentos (id_archivo, id_contrato, paginas, texto, estado, vista)
+           VALUES (?,?,?,?,?,?)
+           ON CONFLICT (id_archivo) DO UPDATE SET paginas=EXCLUDED.paginas, texto=EXCLUDED.texto,
+                estado=EXCLUDED.estado, vista=EXCLUDED.vista""",
+        (id_archivo, id_contrato, 0 if es_word else len(pags), texto if estado == "ok" else "", estado, vista))
+
+
+def _tomar():
+    r = _sql(
+        """UPDATE ia_cola SET estado='procesando', actualizado_en=now()
+           WHERE id_archivo = (SELECT id_archivo FROM ia_cola WHERE estado='pendiente'
+                               ORDER BY creado_en LIMIT 1 FOR UPDATE SKIP LOCKED)
+           RETURNING id_archivo, id_contrato""").fetchone()
+    return dict(r) if r else None
+
+
+def bucle() -> None:
+    logger.info("Worker IA listo")
+    while True:
+        try:
+            _sql("UPDATE ia_cola SET estado='pendiente' WHERE estado='procesando' "
+                 "AND actualizado_en < now() - interval '5 minutes'")
+            job = _tomar()
+        except Exception as e:
+            logger.warning("Worker IA esperando la base de datos: %s", e)
+            time.sleep(5)
+            continue
+        if not job:
+            time.sleep(1.5)
+            continue
+        ida = job["id_archivo"]
+        try:
+            _procesar(ida, job["id_contrato"])
+            _sql("DELETE FROM ia_cola WHERE id_archivo=?", (ida,))
+        except DocError as e:
+            _sql("UPDATE ia_cola SET estado='error', error=? WHERE id_archivo=?", (str(e), ida))
+        except Exception:
+            logger.exception("No se pudo leer el documento %s", ida)
+            _sql("UPDATE ia_cola SET estado='error', error=? WHERE id_archivo=?",
+                 ("No se pudo leer el documento.", ida))
+
+
+# ======================= LADO API =======================
+def _estado_sync(id_archivo: int, id_contrato: int) -> dict:
+    con = abrir_db()
+    try:
+        d = con.execute("SELECT paginas, estado FROM ia_documentos WHERE id_archivo=?", (id_archivo,)).fetchone()
+        if d and d["estado"] in ("ok", "sin_texto_ocr"):
+            return {"estado": d["estado"], "paginas": d["paginas"]}
+        q = con.execute("SELECT estado, fase, pag, total, error, "
+                        "EXTRACT(EPOCH FROM now()-creado_en) AS edad "
+                        "FROM ia_cola WHERE id_archivo=?", (id_archivo,)).fetchone()
+        if q and q["estado"] == "error":
+            con.execute("DELETE FROM ia_cola WHERE id_archivo=?", (id_archivo,))
+            raise DocError(q["error"])
+        if not q:
+            con.execute("INSERT INTO ia_cola (id_archivo, id_contrato) VALUES (?,?) ON CONFLICT DO NOTHING",
+                        (id_archivo, id_contrato))
+            return {"estado": "procesando", "fase": "en_cola", "pag": 0, "total": 0}
+        if q["estado"] == "pendiente" and q["edad"] > 90:
+            con.execute("DELETE FROM ia_cola WHERE id_archivo=?", (id_archivo,))
+            raise DocError("El servicio de lectura de documentos no responde. Avisa al administrador.")
+        return {"estado": "procesando", "fase": q["fase"], "pag": q["pag"], "total": q["total"]}
+    finally:
+        con.close()
+
+
+async def estado(id_archivo: int, id_contrato: int) -> dict:
+    """Estado de la lectura. Si no existe, la encola para el worker-ia (el front consulta cada 1,5 s)."""
+    return await asyncio.to_thread(_estado_sync, id_archivo, id_contrato)
+
+
+def _fila_ok(id_archivo: int):
     con = abrir_db()
     try:
         r = con.execute("SELECT id_archivo, paginas, texto, estado FROM ia_documentos WHERE id_archivo=?",
                         (id_archivo,)).fetchone()
-        return dict(r) if r else None
+        return dict(r) if r and r["estado"] == "ok" else None
     finally:
         con.close()
 
 
-def _procesar(id_archivo: int, id_contrato: int) -> dict:
-    pags = _extraer(_descargar(id_archivo))
-    texto = "\n\n".join(f"[Pág. {i}]\n{p}" for i, p in enumerate(pags, 1) if p)
-    estado = "ok" if len(texto.strip()) >= 80 else "sin_texto"
+async def listo(id_archivo: int):
+    return await asyncio.to_thread(_fila_ok, id_archivo)
+
+
+def vista(id_archivo: int):
     con = abrir_db()
     try:
-        con.execute(
-            """INSERT INTO ia_documentos (id_archivo, id_contrato, paginas, texto, estado)
-               VALUES (?,?,?,?,?)
-               ON CONFLICT (id_archivo) DO UPDATE SET paginas=EXCLUDED.paginas, texto=EXCLUDED.texto,
-                    estado=EXCLUDED.estado""",
-            (id_archivo, id_contrato, len(pags), texto if estado == "ok" else "", estado))
+        r = con.execute("SELECT vista FROM ia_documentos WHERE id_archivo=?", (id_archivo,)).fetchone()
+        return bytes(r["vista"]) if r and r["vista"] else None
     finally:
         con.close()
-    return {"id_archivo": id_archivo, "paginas": len(pags), "texto": texto, "estado": estado}
 
 
-async def preparar(id_archivo: int, id_contrato: int) -> dict:
-    """Devuelve el documento ya leído; si no está en caché, lo descarga y extrae en un hilo aparte."""
-    fila = await asyncio.to_thread(_leer, id_archivo)
-    if fila:
-        return fila
-    lock = _LOCKS.setdefault(id_archivo, asyncio.Lock())
-    async with lock:
-        fila = await asyncio.to_thread(_leer, id_archivo)
-        if fila:
-            return fila
-        async with _SEM:
-            return await asyncio.to_thread(_procesar, id_archivo, id_contrato)
+def recortar(texto: str, pregunta: str, lim: int) -> str:
+    """RAG ligero: si el documento no cabe, se eligen las páginas que más coinciden con la pregunta."""
+    if len(texto) <= lim:
+        return texto
+    bloques = [b for b in re.split(r"(?=\[Pág\. \d+\])", texto) if b.strip()]
+    if len(bloques) < 3:
+        bloques = [texto[i:i + 3000] for i in range(0, len(texto), 3000)]
+    claves = set(re.findall(r"[a-zñ]{4,}", norm(pregunta)))
+    punt = sorted(((sum(norm(b).count(k) for k in claves), -i) for i, b in enumerate(bloques)), reverse=True)
+    elegidos, total = set(), 0
+    for i in [0, 1] + [-p[1] for p in punt]:
+        if i in elegidos or i >= len(bloques):
+            continue
+        if total + len(bloques[i]) > lim:
+            continue
+        elegidos.add(i)
+        total += len(bloques[i])
+    return ("\n\n".join(bloques[i] for i in sorted(elegidos))
+            + "\n\n[AVISO: el documento es largo; se incluyeron solo las partes más relevantes para esta pregunta.]")

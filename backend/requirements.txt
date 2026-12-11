@@ -17,3 +17,5 @@ lxml
 httpx
 pypdf
 python-docx
+pypdfium2
+pytesseract

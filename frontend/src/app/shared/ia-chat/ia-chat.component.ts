@@ -1,5 +1,5 @@
 import {
-  ChangeDetectionStrategy, Component, ElementRef, inject, input, output, signal, untracked, viewChild, effect,
+  ChangeDetectionStrategy, Component, ElementRef, OnDestroy, effect, inject, input, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { API } from '../../core/api';
@@ -8,6 +8,7 @@ import { AuthService } from '../../core/auth.service';
 interface Msg { rol: 'user' | 'assistant'; texto: string; error?: boolean; }
 interface Plantilla { id: number; titulo: string; instrucciones: string; compartida: number; es_mia: boolean; base: boolean; autor: string; }
 interface FormPl { id: number; titulo: string; instrucciones: string; compartida: boolean; }
+interface Prep { estado: string; paginas?: number; fase?: string; pag?: number; total?: number; }
 
 @Component({
   selector: 'app-ia-chat',
@@ -16,19 +17,19 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
   template: `
     <header class="h">
       <span class="wand" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
       </span>
-      <div class="h-t"><b>Copiloto</b><small>{{ nombre() }}</small></div>
-      @if (estado() === 'listo') { <span class="pill">{{ paginas() }} págs.</span> }
+      <div class="h-t"><b>GIA</b><small>Tu guía para ganar esta licitación</small></div>
+      @if (estado() === 'listo' && paginas()) { <span class="pill">{{ paginas() }} págs.</span> }
     </header>
 
     <div class="lista" #lista (click)="clic($event)">
       @switch (estado()) {
         @case ('preparando') {
-          <div class="centro"><i class="spin"></i><b>Leyendo el documento…</b><small>La primera vez toma unos segundos</small></div>
+          <div class="centro"><i class="spin"></i><b>{{ progreso() || 'Preparando el documento…' }}</b><small>La primera vez toma unos segundos; después queda guardado.</small></div>
         }
         @case ('sin_texto') {
-          <div class="centro"><b>No pude leer este documento</b><small>Parece una imagen escaneada. Por ahora solo leo PDFs con texto y archivos Word.</small></div>
+          <div class="centro"><b>No encontré texto legible</b><small>Si es una foto o un escaneo muy borroso, prueba con una versión de mejor calidad.</small></div>
         }
         @case ('error') {
           <div class="centro"><b>No se pudo preparar el documento</b><small>{{ errorMsg() }}</small>
@@ -37,8 +38,9 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
         @default {
           @if (!msgs().length) {
             <div class="bienv">
-              <b>¡Hola! Ya leí el documento.</b>
-              <p>Pregúntame lo que necesites o empieza con un atajo:</p>
+              <b class="hi">¡Hola! Soy GIA</b>
+              <span class="sub">Tu guía para ganar esta licitación.</span>
+              <p>Ya leí «{{ nombre() }}». Elige un atajo o pregúntame lo que necesites:</p>
               <div class="atajos">
                 @for (p of rapidas(); track p.id) {
                   <button type="button" class="atajo" (click)="enviar(p.instrucciones)">{{ p.titulo }}</button>
@@ -56,6 +58,7 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
               @if (m.texto && !escribiendo()) {
                 <div class="acc">
                   @if (m.rol === 'assistant' && !m.error) { <button type="button" (click)="copiar(m.texto)">Copiar</button> }
+                  @if (m.rol === 'assistant' && tieneTabla(m.texto)) { <button type="button" (click)="copiarTabla(m.texto)">Copiar tabla (Excel)</button> }
                   @if (m.rol === 'user') { <button type="button" (click)="abrirForm(undefined, m.texto)">☆ Guardar como plantilla</button> }
                 </div>
               }
@@ -65,13 +68,15 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
       }
     </div>
 
+    @if (aviso()) { <div class="toast" role="status">{{ aviso() }}</div> }
+
     @if (menuPl()) {
       <div class="menu" role="dialog" aria-label="Plantillas">
         @if (form(); as f) {
           <div class="pf">
             <b>{{ f.id ? 'Editar plantilla' : 'Nueva plantilla' }}</b>
             <input maxlength="40" placeholder="Título (ej.: Riesgos para mi empresa)" [value]="f.titulo" (input)="setForm('titulo', $any($event.target).value)" />
-            <textarea rows="5" maxlength="2000" placeholder="Qué quieres que haga la IA con el documento…" [value]="f.instrucciones" (input)="setForm('instrucciones', $any($event.target).value)"></textarea>
+            <textarea rows="5" maxlength="2000" placeholder="Qué quieres que haga GIA con el documento…" [value]="f.instrucciones" (input)="setForm('instrucciones', $any($event.target).value)"></textarea>
             <label class="chk"><input type="checkbox" [checked]="f.compartida" (change)="setForm('compartida', $any($event.target).checked)" /> Compartir con mi empresa</label>
             @if (plError()) { <span class="e">{{ plError() }}</span> }
             <div class="fila">
@@ -100,7 +105,7 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
 
     <footer class="f">
       <button type="button" class="btn ghost pl-t" [class.on]="menuPl()" (click)="menuPl.set(!menuPl()); form.set(null)">Plantillas</button>
-      <textarea rows="1" placeholder="Pregunta sobre el documento…" [value]="entrada()" [disabled]="estado() !== 'listo'"
+      <textarea rows="1" placeholder="Pregúntale a GIA sobre el documento…" [value]="entrada()" [disabled]="estado() !== 'listo'"
                 (input)="entrada.set($any($event.target).value)" (keydown.enter)="onEnter($event)"></textarea>
       @if (escribiendo()) {
         <button type="button" class="send stop" (click)="detener()" aria-label="Detener">■</button>
@@ -108,50 +113,60 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
         <button type="button" class="send" [disabled]="estado() !== 'listo' || !entrada().trim()" (click)="enviar()" aria-label="Enviar">➤</button>
       }
     </footer>
-    <small class="aviso">La IA puede equivocarse. Verifica con las bases oficiales.</small>
+    <small class="aviso">GIA puede equivocarse. Verifica con las bases oficiales.</small>
   `,
   styles: [`
-    :host { --b:#fff; --b2:#f4f5f8; --t:#1d1e20; --m:#6d7081; --l:#dadce0; --p:#673de6; --ps:#ebe4ff; --pt:#5025d1; --ok:#12b76a; --er:#d63163;
+    :host { --b:#fff; --b2:#f4f5f8; --t:#1d1e20; --m:#6d7081; --l:#dadce0; --p:#673de6; --ps:#ebe4ff; --pt:#5025d1; --er:#d63163; --mg:#8b5cf6;
       position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: var(--b); color: var(--t); font: inherit; }
-    @media (prefers-color-scheme: dark) { :host { --b:#15171c; --b2:#20232b; --t:#eceef3; --m:#9aa0b4; --l:#2e3240; --p:#8f6df0; --ps:#2a2347; --pt:#c9b8ff; } }
-    :host-context([data-theme="dark"]), :host-context(.dark), :host-context(.dark-theme), :host-context(.theme-dark) { --b:#15171c; --b2:#20232b; --t:#eceef3; --m:#9aa0b4; --l:#2e3240; --p:#8f6df0; --ps:#2a2347; --pt:#c9b8ff; }
-    :host-context([data-theme="light"]), :host-context(.light), :host-context(.light-theme) { --b:#fff; --b2:#f4f5f8; --t:#1d1e20; --m:#6d7081; --l:#dadce0; --p:#673de6; --ps:#ebe4ff; --pt:#5025d1; }
+    @media (prefers-color-scheme: dark) { :host { --b:#15171c; --b2:#20232b; --t:#eceef3; --m:#9aa0b4; --l:#2e3240; --p:#8f6df0; --ps:#2a2347; --pt:#c9b8ff; --mg:#a78bfa; } }
+    :host-context([data-theme="dark"]), :host-context(.dark), :host-context(.dark-theme), :host-context(.theme-dark) { --b:#15171c; --b2:#20232b; --t:#eceef3; --m:#9aa0b4; --l:#2e3240; --p:#8f6df0; --ps:#2a2347; --pt:#c9b8ff; --mg:#a78bfa; }
+    :host-context([data-theme="light"]), :host-context(.light), :host-context(.light-theme) { --b:#fff; --b2:#f4f5f8; --t:#1d1e20; --m:#6d7081; --l:#dadce0; --p:#673de6; --ps:#ebe4ff; --pt:#5025d1; --mg:#8b5cf6; }
     * { box-sizing: border-box; }
-    .h { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--l); }
-    .wand { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #673de6, #e0457b); color: #fff; flex: none; }
+    .h { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--l); }
+    .wand { display: grid; place-items: center; color: var(--mg); flex: none; }
     .h-t { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
-    .h-t b { font-size: .92rem; }
+    .h-t b { font-size: 1rem; letter-spacing: .04em; }
     .h-t small { font-size: .7rem; color: var(--m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pill { padding: 3px 10px; border-radius: 999px; background: var(--ps); color: var(--pt); font-size: .68rem; font-weight: 800; white-space: nowrap; }
-    .lista { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+    .lista { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth; }
     .centro { margin: auto; display: grid; gap: 8px; justify-items: center; text-align: center; padding: 20px; }
-    .centro small { color: var(--m); font-size: .8rem; }
+    .centro small { color: var(--m); font-size: .8rem; max-width: 300px; }
     .spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ps); border-top-color: var(--p); animation: g .8s linear infinite; }
     @keyframes g { to { transform: rotate(360deg); } }
-    .bienv { display: grid; gap: 6px; }
-    .bienv p { margin: 0; color: var(--m); font-size: .84rem; }
-    .atajos { display: grid; gap: 8px; margin-top: 6px; }
+    .bienv { display: grid; gap: 4px; }
+    .hi { font-size: 1.25rem; } .sub { color: var(--mg); font-weight: 700; font-size: .86rem; }
+    .bienv p { margin: 8px 0 0; color: var(--m); font-size: .84rem; }
+    .atajos { display: grid; gap: 8px; margin-top: 8px; }
     .atajo { text-align: left; padding: 11px 14px; border: 1px solid var(--l); border-radius: 12px; background: var(--b2); color: var(--t); font: inherit; font-size: .84rem; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
     .atajo:hover { border-color: var(--p); background: var(--ps); }
-    .m { max-width: 94%; display: grid; gap: 4px; align-self: flex-start; }
-    .m.u { align-self: flex-end; }
-    .tx { padding: 10px 13px; border-radius: 14px; background: var(--b2); font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; }
-    .m.u .tx { background: var(--p); color: #fff; border-bottom-right-radius: 4px; }
-    .m.err .tx { background: color-mix(in srgb, var(--er) 14%, var(--b)); color: var(--er); }
-    .tx :is(p, ul, ol, h5) { margin: 0 0 6px; } .tx :last-child { margin-bottom: 0; }
-    .tx ul, .tx ol { padding-left: 20px; } .tx h5 { font-size: .9rem; }
+    .m { max-width: 100%; display: grid; gap: 4px; align-self: stretch; }
+    .m.u { align-self: flex-end; max-width: 88%; }
+    .tx { font-size: .88rem; line-height: 1.6; overflow-wrap: anywhere; }
+    .m.u .tx { padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--p); color: #fff; }
+    .m.err .tx { padding: 10px 13px; border-radius: 12px; background: color-mix(in srgb, var(--er) 14%, var(--b)); color: var(--er); }
+    .tx :is(p, ul, ol, h5, blockquote) { margin: 0 0 10px; } .tx :last-child { margin-bottom: 0; }
+    .tx ul, .tx ol { padding-left: 22px; } .tx li { margin-bottom: 3px; }
+    .tx h5 { font-size: .98rem; margin-top: 14px; }
+    .tx hr { border: 0; border-top: 1px solid var(--l); margin: 12px 0; }
+    .tx blockquote { padding: 8px 12px; border-left: 3px solid var(--mg); border-radius: 0 8px 8px 0; background: var(--ps); color: var(--t); }
     .tx code { padding: 1px 5px; border-radius: 5px; background: var(--ps); font-size: .8rem; }
-    .tw { overflow-x: auto; margin: 6px 0; } .tx table { border-collapse: collapse; font-size: .78rem; min-width: 100%; }
-    .tx th, .tx td { padding: 5px 8px; border: 1px solid var(--l); text-align: left; vertical-align: top; } .tx th { background: var(--ps); color: var(--pt); }
+    .tx .tw { overflow-x: auto; margin: 6px 0 12px; border: 1px solid var(--l); border-radius: 12px; }
+    .tx table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: .8rem; }
+    .tx th { padding: 9px 12px; background: var(--b2); color: var(--m); font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; text-align: left; border-bottom: 1px solid var(--l); white-space: nowrap; }
+    .tx td { padding: 9px 12px; vertical-align: top; border-bottom: 1px solid var(--l); line-height: 1.45; }
+    .tx tr:last-child td { border-bottom: 0; }
+    .tx tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--b2) 55%, transparent); }
+    .tx td:first-child { color: var(--m); font-weight: 700; white-space: nowrap; }
     .tx a.cita { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--ps); color: var(--pt); font-size: .72rem; font-weight: 800; text-decoration: none; }
     .tx a.cita:hover { background: var(--p); color: #fff; }
-    .acc { display: flex; gap: 8px; } .m.u .acc { justify-content: flex-end; }
-    .acc button { border: 0; background: none; color: var(--m); font: inherit; font-size: .7rem; font-weight: 700; cursor: pointer; padding: 0; }
+    .acc { display: flex; flex-wrap: wrap; gap: 12px; } .m.u .acc { justify-content: flex-end; }
+    .acc button { border: 0; background: none; color: var(--m); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; padding: 0; }
     .acc button:hover { color: var(--p); }
-    .dots { display: inline-flex; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--b2); }
+    .dots { display: inline-flex; gap: 4px; padding: 6px 0; }
     .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--m); animation: b 1s infinite; }
     .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
     @keyframes b { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+    .toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: var(--t); color: var(--b); font-size: .78rem; font-weight: 700; z-index: 6; box-shadow: 0 8px 20px rgb(0 0 0 / .25); }
     .menu { position: absolute; left: 10px; right: 10px; bottom: 74px; max-height: 70%; display: flex; flex-direction: column; border: 1px solid var(--l); border-radius: 16px; background: var(--b); box-shadow: 0 16px 40px rgb(0 0 0 / .25); z-index: 5; overflow: hidden; }
     .mhead { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--l); }
     .mlist { overflow-y: auto; padding: 6px; display: grid; gap: 4px; }
@@ -172,11 +187,11 @@ interface FormPl { id: number; titulo: string; instrucciones: string; compartida
     .pl-t.on { background: var(--ps); color: var(--pt); border-color: var(--p); }
     .send { width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--p); color: #fff; font-size: 15px; cursor: pointer; flex: none; } .send:disabled { opacity: .4; cursor: not-allowed; } .send.stop { background: var(--er); }
     .aviso { display: block; padding: 2px 14px 8px; text-align: center; color: var(--m); font-size: .66rem; }
-    @media (max-width: 520px) { .f { padding: 8px; } .btn.pl-t { padding: 0 10px; } .menu { left: 6px; right: 6px; } }
+    @media (max-width: 520px) { .f { padding: 8px; } .btn.pl-t { padding: 0 10px; } .menu { left: 6px; right: 6px; } .lista { padding: 12px; } }
     @media (prefers-reduced-motion: reduce) { * { animation-duration: 2s !important; scroll-behavior: auto !important; } }
   `],
 })
-export class IaChatComponent {
+export class IaChatComponent implements OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
 
@@ -187,6 +202,7 @@ export class IaChatComponent {
 
   readonly estado = signal<'preparando' | 'listo' | 'sin_texto' | 'error'>('preparando');
   readonly paginas = signal(0);
+  readonly progreso = signal('');
   readonly errorMsg = signal('');
   readonly msgs = signal<Msg[]>([]);
   readonly entrada = signal('');
@@ -195,25 +211,58 @@ export class IaChatComponent {
   readonly menuPl = signal(false);
   readonly form = signal<FormPl | null>(null);
   readonly plError = signal('');
+  readonly aviso = signal('');
   readonly lista = viewChild<ElementRef<HTMLElement>>('lista');
   private ctl: AbortController | null = null;
+  private gen = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => { this.idArchivo(); untracked(() => { this.msgs.set([]); this.iniciar(); }); });
     this.cargarPl();
   }
 
-  rapidas(): Plantilla[] { return this.plantillas().filter(p => p.base).slice(0, 4); }
+  ngOnDestroy(): void { this.gen++; if (this.timer) clearTimeout(this.timer); this.ctl?.abort(); }
+
+  rapidas(): Plantilla[] { return this.plantillas().filter(p => p.base); }
 
   iniciar(): void {
+    if (this.timer) clearTimeout(this.timer);
+    const g = ++this.gen;
     this.estado.set('preparando');
-    this.http.post<{ estado: string; paginas: number }>(`${API}/ia/documento/preparar`, {
-      id_contrato: this.idContrato(), id_archivo: this.idArchivo(),
-    }).subscribe({
-      next: (r) => { this.paginas.set(r.paginas); this.estado.set(r.estado === 'ok' ? 'listo' : 'sin_texto'); },
-      error: (e) => { this.errorMsg.set(typeof e?.error?.detail === 'string' ? e.error.detail : 'Error de conexión.'); this.estado.set('error'); },
+    this.progreso.set('');
+    this.sondear(g);
+  }
+
+  private sondear(g: number): void {
+    this.http.post<Prep>(`${API}/ia/documento/preparar`, { id_contrato: this.idContrato(), id_archivo: this.idArchivo() }).subscribe({
+      next: (r) => {
+        if (g !== this.gen) return;
+        if (r.estado === 'procesando') {
+          this.progreso.set(this.textoProgreso(r));
+          this.timer = setTimeout(() => this.sondear(g), 1500);
+          return;
+        }
+        this.paginas.set(r.paginas ?? 0);
+        this.estado.set(r.estado === 'ok' ? 'listo' : 'sin_texto');
+      },
+      error: (e) => {
+        if (g !== this.gen) return;
+        this.errorMsg.set(typeof e?.error?.detail === 'string' ? e.error.detail : 'Error de conexión.');
+        this.estado.set('error');
+      },
     });
   }
+
+  private textoProgreso(r: Prep): string {
+    if (r.fase === 'en_cola') return 'En cola, empezando en unos segundos…';
+    if (r.fase === 'convirtiendo') return 'Convirtiendo el Word antiguo…';
+    if (r.fase === 'ocr') return `Documento escaneado: reconociendo texto (página ${r.pag ?? 0} de ${r.total ?? '…'})…`;
+    if (r.fase === 'leyendo') return 'Leyendo el contenido…';
+    return 'Descargando el documento…';
+  }
+
+  private avisar(t: string): void { this.aviso.set(t); setTimeout(() => this.aviso.set(''), 2500); }
 
   // ---------- Chat con streaming ----------
   onEnter(ev: Event): void {
@@ -241,7 +290,7 @@ export class IaChatComponent {
       });
       if (!r.ok || !r.body) {
         const e = await r.json().catch(() => null);
-        throw new Error(typeof e?.detail === 'string' ? e.detail : 'No se pudo consultar a la IA.');
+        throw new Error(typeof e?.detail === 'string' ? e.detail : 'No se pudo consultar a GIA.');
       }
       const rd = r.body.getReader();
       const dec = new TextDecoder();
@@ -273,7 +322,17 @@ export class IaChatComponent {
     this.msgs.update(m => m.map((x, k) => (k === m.length - 1 ? { ...x, texto: '⚠️ ' + txt, error: true } : x)));
   }
   detener(): void { this.ctl?.abort(); }
-  copiar(t: string): void { navigator.clipboard?.writeText(t).catch(() => undefined); }
+  copiar(t: string): void { navigator.clipboard?.writeText(t).then(() => this.avisar('Copiado')).catch(() => undefined); }
+
+  tieneTabla(t: string): boolean { return /^\s*\|.+\|\s*$/m.test(t); }
+  /** Copia las tablas en formato de columnas: se pegan directo en Excel o Google Sheets */
+  copiarTabla(t: string): void {
+    const filas = t.split('\n').filter(l => /^\s*\|/.test(l) && !/^\s*\|[\s:\-|]+\|\s*$/.test(l));
+    const tsv = filas.map(l => l.trim().replace(/^\||\|$/g, '').split('|')
+      .map(c => c.replace(/\*\*/g, '').replace(/\[P[áa]gs?\.?[^\]]*\]/gi, '').trim()).join('\t')).join('\n');
+    navigator.clipboard?.writeText(tsv).then(() => this.avisar('Tabla copiada: pégala en Excel')).catch(() => undefined);
+  }
+
   private bajar(): void {
     setTimeout(() => { const el = this.lista()?.nativeElement; if (el) el.scrollTop = el.scrollHeight; });
   }
@@ -324,7 +383,7 @@ export class IaChatComponent {
     const cl = () => { if (lst) { o += `</${lst}>`; lst = ''; } };
     const ct = () => {
       if (!tb.length) return;
-      const rows = tb.filter(r => !/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(r));
+      const rows = tb.filter(r => !/^\s*\|[\s:\-|]+\|\s*$/.test(r));
       const cells = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map(c => this.inl(c.trim()));
       o += '<div class="tw"><table>' + rows.map((r, i) => `<tr>${cells(r).map(c => (i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join('')}</tr>`).join('') + '</table></div>';
       tb = [];
@@ -337,6 +396,8 @@ export class IaChatComponent {
       if ((m = /^\s*[-*•]\s+(.*)/.exec(l))) { if (lst !== 'ul') { cl(); o += '<ul>'; lst = 'ul'; } o += `<li>${this.inl(m[1])}</li>`; }
       else if ((m = /^\s*\d+[.)]\s+(.*)/.exec(l))) { if (lst !== 'ol') { cl(); o += '<ol>'; lst = 'ol'; } o += `<li>${this.inl(m[1])}</li>`; }
       else if ((m = /^#{1,4}\s+(.*)/.exec(l))) { cl(); o += `<h5>${this.inl(m[1])}</h5>`; }
+      else if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { cl(); o += '<hr>'; }
+      else if ((m = /^\s*>\s?(.*)/.exec(l))) { cl(); o += `<blockquote>${this.inl(m[1])}</blockquote>`; }
       else if (!l.trim()) { cl(); }
       else { cl(); o += `<p>${this.inl(l)}</p>`; }
     }

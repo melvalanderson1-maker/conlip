@@ -3,6 +3,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
+
+import { VisorDocComponent } from '../../../shared/visor-doc/visor-doc.component';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { interval } from 'rxjs';
 import { API, ApiService, Contrato } from '../../../core/api';
@@ -14,16 +16,22 @@ import {
   Ambito, AsigContrato, Asignacion, AsignacionesService, ESTADOS_ASIG, EstadoAsig, LISTA_ESTADOS, Miembro,
 } from './asignaciones.service';
 
-type TipoVisor = 'pdf' | 'imagen' | 'otro';
-interface Visor { nombre: string; url: string; tipo: TipoVisor; }
+type TipoVisor = 'pdf' | 'imagen' | 'docx' | 'otro';
+interface Visor { nombre: string; url: string; tipo: TipoVisor; id?: string | number; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
+
 
 @Component({
   selector: 'app-asignaciones',
   standalone: true,
-  imports: [IconComponent, CotizarModalComponent],
+  imports: [
+    VisorDocComponent,
+    IconComponent,
+    CotizarModalComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: '../contrataciones/contrataciones.page.css',
+
   template: `
     <main class="wrap">
 
@@ -224,6 +232,9 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
                         <span class="f-name">{{ archivoNombre(f) }}</span>
                         <app-icon name="eye" [size]="15" />
                       </button>
+                      <button type="button" class="f-ia" (click)="abrirArchivo(f, true)" title="Preguntarle a GIA sobre este documento" aria-label="Abrir con GIA">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
+                      </button>
                     </li>
                   }
                 </ul>
@@ -390,41 +401,9 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
 
     <!-- ===== Modal de documento (encima del drawer) ===== -->
     @if (visor(); as v) {
-      <div class="visor-bg" (click)="cerrarVisor()">
-        <div class="visor" role="dialog" aria-modal="true" [attr.aria-label]="v.nombre" (click)="$event.stopPropagation()">
-          <header class="v-head">
-            <span class="f-ico"><app-icon name="file" [size]="16" /></span>
-            <h4 [title]="v.nombre">{{ v.nombre }}</h4>
-            <a class="icon-btn" [href]="v.url" target="_blank" rel="noopener" aria-label="Abrir en pestaña nueva"><app-icon name="external" [size]="16" /></a>
-            <button class="icon-btn" aria-label="Cerrar (Esc)" (click)="cerrarVisor()"><app-icon name="x" [size]="18" /></button>
-          </header>
-
-          <div class="v-body">
-            @if (visorCargando()) {
-              <div class="v-loader" role="status" aria-live="polite">
-                <span class="ring"></span>
-                <b>Abriendo documento…</b>
-                <small class="ld-name">{{ v.nombre }}</small>
-                <span class="bar"><i></i></span>
-              </div>
-            }
-
-            @if (v.tipo === 'pdf' && visorUrl(); as u) {
-              <iframe [src]="u" [title]="v.nombre" (load)="finCargaVisor()"></iframe>
-            } @else if (v.tipo === 'imagen') {
-              <img [src]="v.url" [alt]="v.nombre" (load)="finCargaVisor()" (error)="finCargaVisor()" />
-            } @else {
-              <div class="v-fallback">
-                <app-icon name="file" [size]="40" />
-                <p>Este tipo de archivo no tiene vista previa.</p>
-                <a class="btn primary" [href]="v.url" [attr.download]="v.nombre"><app-icon name="download" [size]="16" /> Descargar</a>
-              </div>
-            }
-          </div>
-        </div>
-      </div>
+      <app-visor-doc [nombre]="v.nombre" [url]="v.url" [tipo]="v.tipo" [id]="v.id ?? null"
+                     [idContrato]="sel()?.id_contrato ?? null" [conChat]="conChat()" (cerrar)="cerrarVisor()" />
     }
-
     <!-- ===== Modal de cotizar ===== -->
     @if (cotizando(); as cz) {
       <app-cotizar-modal [contrato]="cz" (cerrar)="cerrarCotizar()" />
@@ -474,6 +453,42 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
     .asig-ctl { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
     .mini-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface); color: var(--muted); transition: .15s; }
     .mini-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-bg); }
+
+    .files li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .files li .file {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .f-ia {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      flex: none;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #8b5cf6;
+      cursor: pointer;
+      transition: background .15s;
+    }
+
+    .f-ia:hover,
+    .f-ia:focus-visible {
+      background: rgb(139 92 246 / 12%);
+    }
+
+    .f-ia:focus-visible {
+      outline: 2px solid #8b5cf6;
+      outline-offset: 2px;
+    }
+
   `],
 })
 export class AsignacionesPage implements OnInit {
@@ -737,6 +752,7 @@ export class AsignacionesPage implements OnInit {
     const ext = nombre.split('.').pop()?.toLowerCase() ?? '';
     if (ext === 'pdf') return 'pdf';
     if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'imagen';
+    if (ext === 'docx' || ext === 'doc') return 'docx';
     return 'otro';
   }
 
@@ -745,23 +761,16 @@ export class AsignacionesPage implements OnInit {
       (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
   }
 
-  abrirArchivo(a: any): void {
+  readonly conChat = signal<boolean>(false);
+
+  abrirArchivo(a: any, conIA = false): void {
     const nombre = this.archivoNombre(a);
     const url = this.archivoUrl(a);
     const tipo = this.tipoArchivo(nombre);
-
-    // Word, Excel, etc.: se descarga y lo abre el programa del equipo
-    if (tipo === 'otro') {
-      this.descargando.set(nombre);
-      setTimeout(() => this.descargando.set(''), 3500);
-      window.location.href = url;
-      return;
-    }
-    // PDF en móvil: pestaña nueva
-    if (tipo === 'pdf' && this.esMovil()) { window.open(url, '_blank'); return; }
-    this.visorT0 = Date.now();
-    this.visorCargando.set(true);
-    this.visor.set({ nombre, url, tipo });
+    if (tipo === 'otro') { window.location.href = url; return; }          // Excel, etc.: descarga
+    if (tipo === 'pdf' && this.esMovil() && !conIA) { window.open(url, '_blank'); return; }
+    this.conChat.set(conIA);
+    this.visor.set({ nombre, url, tipo, id: a?.idContratoArchivo });
   }
 
   /** Oculta el loader del visor, pero nunca antes de 0,7 s para que se alcance a ver */
