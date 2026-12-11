@@ -115,7 +115,7 @@ export async function vistaWordAntiguo(token: string, idContrato: number, idArch
     :host ::ng-deep .docx-host .docx-wrapper { background: transparent !important; padding: 16px !important; }
     :host ::ng-deep .docx-host .docx-wrapper > section.docx { margin: 0 auto 16px; box-shadow: 0 2px 12px rgb(0 0 0 / .2); }
     /* Visor PDF propio (pdf.js) */
-    .pdf-host { position: relative; align-self: stretch; justify-self: stretch; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain;
+    .pdf-host { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
       display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px; }
     :host ::ng-deep .pdf-host .pdf-pag { position: relative; flex: none; width: min(100%, 900px); background: #fff; border-radius: 2px;
       box-shadow: 0 2px 12px rgb(0 0 0 / .2); outline: 4px solid transparent; outline-offset: 3px; transition: outline-color .35s; }
@@ -207,6 +207,7 @@ export class VisorDocComponent implements OnDestroy {
 
   /** Clic en una cita "Pág. N" del chat */
   irPagina(n: number): void {
+    console.log('[GIA] ir a página', n, '| tipo:', this.tipo(), '| visor:', this.pdfFallo() ? 'navegador (iframe)' : 'pdf.js');
     if (this.tipo() !== 'pdf' || n < 1) return;
     this.tab.set('doc');                       // en móvil cambia a la pestaña Documento
     if (this.pdfFallo()) {                     // respaldo: visor del navegador
@@ -215,7 +216,7 @@ export class VisorDocComponent implements OnDestroy {
       this.cargando.set(true);
       return;
     }
-    setTimeout(() => this.irA(n), 60);         // deja que el panel se muestre antes de medir
+    this.irA(n);
   }
 
   // ---------- Visor PDF con pdf.js ----------
@@ -267,19 +268,27 @@ export class VisorDocComponent implements OnDestroy {
     await p.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise;
   }
 
-  /** Desliza el visor hasta la hoja n y la resalta */
-  private irA(n: number): void {
+  /** Desliza el visor hasta la hoja n y la resalta (reintenta si aún carga o el panel está oculto) */
+  private irA(n: number, intento = 0): void {
+    if (this.pdfDoc && n > this.pdfDoc.numPages) {
+      console.warn('[GIA] el PDF solo tiene', this.pdfDoc.numPages, 'páginas');
+      return;
+    }
     const host = this.pdfHost()?.nativeElement;
-    if (this.pdfDoc && n > this.pdfDoc.numPages) return;
     const pag = host?.querySelector<HTMLElement>(`.pdf-pag[data-n="${n}"]`);
-    if (!host || !pag) { this.pendiente = n; return; }   // aún cargando: salta cuando termine
+    if (!host || !pag || host.clientHeight === 0) {
+      this.pendiente = n;
+      if (intento < 40) setTimeout(() => this.irA(n, intento + 1), 100);   // reintenta hasta 4 s
+      return;
+    }
     this.pendiente = 0;
-    const destino = pag.offsetTop - 12;
-    const lejos = host.clientHeight * 3;
-    if (Math.abs(host.scrollTop - destino) > lejos) {    // muy lejos: salta cerca y termina suave
+    const destino = Math.max(0, pag.offsetTop - 12);
+    if (Math.abs(host.scrollTop - destino) > host.clientHeight * 3) {      // muy lejos: salta cerca
       host.scrollTop = destino > host.scrollTop ? destino - host.clientHeight : destino + host.clientHeight;
     }
-    host.scrollTo({ top: destino, behavior: 'smooth' });
+    host.scrollTo({ top: destino, behavior: 'smooth' });                   // y termina suave
+    pag.classList.remove('flash');
+    void pag.offsetWidth;
     pag.classList.add('flash');
     setTimeout(() => pag.classList.remove('flash'), 1400);
   }
