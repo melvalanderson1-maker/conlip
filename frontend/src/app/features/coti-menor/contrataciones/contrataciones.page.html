@@ -161,6 +161,138 @@
       </div>
     }
 
+
+
+        @if (!auth.esSuperadmin()) {
+      <div class="lineas" aria-label="Líneas de negocio">
+        <div class="ln-head">
+          <span class="ln-t">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/></svg>
+            Mis líneas de negocio
+          </span>
+          <button type="button" class="ln-new" (click)="abrirLinea()">+ Nueva línea</button>
+        </div>
+
+        @if (filtros().length) {
+          <div class="ln-list">
+            <button type="button" class="ln-all" [class.on]="filtroSel() === -1" (click)="setPlantilla(-1)">Todas mis líneas</button>
+            @for (f of filtros(); track f.id) {
+              <span class="ln" [class.on]="filtroSel() === f.id">
+                <button type="button" class="ln-b" (click)="setPlantilla(f.id)"
+                        [attr.title]="'Incluye: ' + (f.incluir.join(', ') || '—') + (f.excluir.length ? ' · Excluye: ' + f.excluir.join(', ') : '') + (f.objeto ? ' · Tipo: ' + f.objeto : '') + (f.autor ? ' · Creada por ' + f.autor : '')">
+                  {{ f.nombre }} <em>{{ f.conteo }}</em>
+                </button>
+                @if (f.es_mio) {
+                  <button type="button" class="ln-i" (click)="abrirLinea(f)" aria-label="Editar línea">✎</button>
+                  <button type="button" class="ln-i" (click)="borrarFiltro(f)" aria-label="Borrar línea">✕</button>
+                }
+              </span>
+            }
+          </div>
+        } @else {
+          <div class="ln-vacio">
+            <p>Crea una línea con las palabras de tu rubro y verás solo lo que te interesa. Te la podemos armar con lo que ya cotizaste.</p>
+            <button type="button" class="ln-auto" (click)="abrirLinea(undefined, true)">✨ Crear desde mi historial</button>
+          </div>
+        }
+
+        @if (modalLinea()) {
+          <div class="lm" role="region" aria-label="Línea de negocio">
+            <header class="lm-h">
+              <div>
+                <h3>{{ editId() ? 'Editar línea de negocio' : 'Nueva línea de negocio' }}</h3>
+                <p>Define qué oportunidades quieres ver. El resultado se actualiza mientras escribes.</p>
+              </div>
+              <button type="button" class="lm-x" (click)="cerrarLinea()" aria-label="Cerrar (Esc)">✕</button>
+            </header>
+
+            <div class="lm-body">
+              <div class="lm-form">
+                <div class="lm-row">
+                  <label class="lm-f">Nombre de la línea
+                    <input placeholder="Ej.: Helados, Limpieza, Ferretería" maxlength="60" [value]="nfNombre()" (input)="nfNombre.set($any($event.target).value)" />
+                  </label>
+                  <label class="lm-f">Tipo
+                    <select [value]="nfObjeto()" (change)="setObjetoLinea($any($event.target).value)">
+                      @for (t of tipos; track t.value) { <option [value]="t.value" [selected]="nfObjeto() === t.value">{{ t.label }}</option> }
+                    </select>
+                  </label>
+                </div>
+
+                <div class="lm-f">
+                  <span>Palabras clave <small>(basta que el contrato tenga una)</small></span>
+                  <div class="chipbox">
+                    @for (t of nfInc(); track t; let i = $index) {
+                      <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('inc', i)" aria-label="Quitar">✕</button></span>
+                    }
+                    <input #ii placeholder="Escribe y pulsa Enter o coma…" (keydown)="teclaTermino($event, 'inc')" (blur)="agregarTermino('inc', ii.value); ii.value = ''" />
+                  </div>
+                </div>
+
+                <div class="sug">
+                  <span class="sug-t">✨ Sugerencias según tu historial
+                    @if (sugFuentes(); as f) { <small>({{ f.cotizaciones }} cotizaciones · {{ f.adjudicaciones }} adjudicaciones analizadas)</small> }
+                  </span>
+                  @if (sugCargando()) {
+                    <span class="sug-v">Analizando tu historial…</span>
+                  } @else if (sugDisponibles().length) {
+                    <div class="sug-l">
+                      @for (s of sugDisponibles(); track s) {
+                        <button type="button" class="sug-b" (click)="agregarTermino('inc', s)">+ {{ s }}</button>
+                      }
+                    </div>
+                  } @else {
+                    <span class="sug-v">Aún no hay historial suficiente. Sincroniza o cotiza y aquí aparecerán sugerencias.</span>
+                  }
+                </div>
+
+                <div class="lm-f">
+                  <span>Palabras a excluir <small>(opcional)</small></span>
+                  <div class="chipbox exc">
+                    @for (t of nfExc(); track t; let i = $index) {
+                      <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('exc', i)" aria-label="Quitar">✕</button></span>
+                    }
+                    <input #ie placeholder="Ej.: mantenimiento, alquiler" (keydown)="teclaTermino($event, 'exc')" (blur)="agregarTermino('exc', ie.value); ie.value = ''" />
+                  </div>
+                </div>
+
+                <label class="lm-c"><input type="checkbox" [checked]="nfCompartido()" (change)="nfCompartido.set($any($event.target).checked)" /> Compartir esta línea con mi empresa</label>
+              </div>
+
+              <aside class="lm-prev" aria-live="polite">
+                <span class="pv-t">Vista previa</span>
+                @if (!nfInc().length && !nfObjeto()) {
+                  <p class="pv-v">Agrega una palabra clave para ver cuántos contratos coinciden.</p>
+                } @else if (previa(); as p) {
+                  <div class="pv-n" [class.carga]="previaCargando()">
+                    <b>{{ p.vigentes }}</b><span>vigentes ahora</span>
+                  </div>
+                  <small class="pv-h">{{ p.total.toLocaleString('es-PE') }} en todo el histórico</small>
+                  @if (p.ejemplos.length) {
+                    <ul class="pv-e">
+                      @for (e of p.ejemplos; track $index) { <li>{{ e }}</li> }
+                    </ul>
+                  } @else {
+                    <p class="pv-v">Ningún contrato vigente coincide. Prueba con palabras más generales.</p>
+                  }
+                } @else {
+                  <p class="pv-v">Calculando…</p>
+                }
+              </aside>
+            </div>
+
+            <footer class="lm-f2">
+              @if (nfError()) { <span class="pf-e">{{ nfError() }}</span> }
+              <button type="button" class="lm-cancel" (click)="cerrarLinea()">Cancelar</button>
+              <button type="button" class="btn primary" [disabled]="nfGuardando() || nfNombre().trim().length < 2 || (!nfInc().length && !nfObjeto())" (click)="guardarLinea()">
+                {{ nfGuardando() ? 'Guardando…' : (editId() ? 'Guardar cambios' : 'Guardar y aplicar') }}
+              </button>
+            </footer>
+          </div>
+        }
+      </div>
+    }
+
     @if (filtrosActivos().length) {
       <div class="fchips" aria-label="Filtros activos">
         <span class="fchips-t">Filtrando por</span>
@@ -501,139 +633,6 @@
           }
         </section>
 
-
-        @if (!auth.esSuperadmin()) {
-          <section class="lineas" aria-label="Líneas de negocio">
-            <div class="ln-head">
-              <span class="ln-t">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/></svg>
-                Mis líneas de negocio
-              </span>
-              <button type="button" class="ln-new" (click)="abrirLinea()">+ Nueva línea</button>
-            </div>
-
-            @if (filtros().length) {
-              <div class="ln-list">
-                <button type="button" class="ln-all" [class.on]="filtroSel() === -1" (click)="setPlantilla(-1)">Todas mis líneas</button>
-                @for (f of filtros(); track f.id) {
-                  <span class="ln" [class.on]="filtroSel() === f.id">
-                    <button type="button" class="ln-b" (click)="setPlantilla(f.id)"
-                            [attr.title]="'Incluye: ' + (f.incluir.join(', ') || '—') + (f.excluir.length ? ' · Excluye: ' + f.excluir.join(', ') : '') + (f.objeto ? ' · Tipo: ' + f.objeto : '') + (f.autor ? ' · Creada por ' + f.autor : '')">
-                      {{ f.nombre }} <em>{{ f.conteo }}</em>
-                    </button>
-                    @if (f.es_mio) {
-                      <button type="button" class="ln-i" (click)="abrirLinea(f)" aria-label="Editar línea">✎</button>
-                      <button type="button" class="ln-i" (click)="borrarFiltro(f)" aria-label="Borrar línea">✕</button>
-                    }
-                  </span>
-                }
-              </div>
-            } @else {
-              <div class="ln-vacio">
-                <p>Crea una línea con las palabras de tu rubro y verás solo lo que te interesa. Te la podemos armar con lo que ya cotizaste.</p>
-                <button type="button" class="ln-auto" (click)="abrirLinea(undefined, true)">✨ Crear desde mi historial</button>
-              </div>
-            }
-
-
-            @if (modalLinea()) {
-                <div class="lm" role="region" aria-label="Línea de negocio">
-                  <header class="lm-h">
-                    <div>
-                      <h3>{{ editId() ? 'Editar línea de negocio' : 'Nueva línea de negocio' }}</h3>
-                      <p>Define qué oportunidades quieres ver. El resultado se actualiza mientras escribes.</p>
-                    </div>
-                    <button type="button" class="lm-x" (click)="cerrarLinea()" aria-label="Cerrar (Esc)">✕</button>
-                  </header>
-
-                  <div class="lm-body">
-                    <div class="lm-form">
-                      <div class="lm-row">
-                        <label class="lm-f">Nombre de la línea
-                          <input placeholder="Ej.: Helados, Limpieza, Ferretería" maxlength="60" [value]="nfNombre()" (input)="nfNombre.set($any($event.target).value)" />
-                        </label>
-                        <label class="lm-f">Tipo
-                          <select [value]="nfObjeto()" (change)="setObjetoLinea($any($event.target).value)">
-                            @for (t of tipos; track t.value) { <option [value]="t.value" [selected]="nfObjeto() === t.value">{{ t.label }}</option> }
-                          </select>
-                        </label>
-                      </div>
-
-                      <div class="lm-f">
-                        <span>Palabras clave <small>(basta que el contrato tenga una)</small></span>
-                        <div class="chipbox">
-                          @for (t of nfInc(); track t; let i = $index) {
-                            <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('inc', i)" aria-label="Quitar">✕</button></span>
-                          }
-                          <input #ii placeholder="Escribe y pulsa Enter o coma…" (keydown)="teclaTermino($event, 'inc')" (blur)="agregarTermino('inc', ii.value); ii.value = ''" />
-                        </div>
-                      </div>
-
-                      <div class="sug">
-                        <span class="sug-t">✨ Sugerencias según tu historial
-                          @if (sugFuentes(); as f) { <small>({{ f.cotizaciones }} cotizaciones · {{ f.adjudicaciones }} adjudicaciones analizadas)</small> }
-                        </span>
-                        @if (sugCargando()) {
-                          <span class="sug-v">Analizando tu historial…</span>
-                        } @else if (sugDisponibles().length) {
-                          <div class="sug-l">
-                            @for (s of sugDisponibles(); track s) {
-                              <button type="button" class="sug-b" (click)="agregarTermino('inc', s)">+ {{ s }}</button>
-                            }
-                          </div>
-                        } @else {
-                          <span class="sug-v">Aún no hay historial suficiente. Sincroniza o cotiza y aquí aparecerán sugerencias.</span>
-                        }
-                      </div>
-
-                      <div class="lm-f">
-                        <span>Palabras a excluir <small>(opcional)</small></span>
-                        <div class="chipbox exc">
-                          @for (t of nfExc(); track t; let i = $index) {
-                            <span class="kw">{{ t }}<button type="button" (click)="quitarTermino('exc', i)" aria-label="Quitar">✕</button></span>
-                          }
-                          <input #ie placeholder="Ej.: mantenimiento, alquiler" (keydown)="teclaTermino($event, 'exc')" (blur)="agregarTermino('exc', ie.value); ie.value = ''" />
-                        </div>
-                      </div>
-
-                      <label class="lm-c"><input type="checkbox" [checked]="nfCompartido()" (change)="nfCompartido.set($any($event.target).checked)" /> Compartir esta línea con mi empresa</label>
-                    </div>
-
-                    <aside class="lm-prev" aria-live="polite">
-                      <span class="pv-t">Vista previa</span>
-                      @if (!nfInc().length && !nfObjeto()) {
-                        <p class="pv-v">Agrega una palabra clave para ver cuántos contratos coinciden.</p>
-                      } @else if (previa(); as p) {
-                        <div class="pv-n" [class.carga]="previaCargando()">
-                          <b>{{ p.vigentes }}</b><span>vigentes ahora</span>
-                        </div>
-                        <small class="pv-h">{{ p.total.toLocaleString('es-PE') }} en todo el histórico</small>
-                        @if (p.ejemplos.length) {
-                          <ul class="pv-e">
-                            @for (e of p.ejemplos; track $index) { <li>{{ e }}</li> }
-                          </ul>
-                        } @else {
-                          <p class="pv-v">Ningún contrato vigente coincide. Prueba con palabras más generales.</p>
-                        }
-                      } @else {
-                        <p class="pv-v">Calculando…</p>
-                      }
-                    </aside>
-                  </div>
-
-                  <footer class="lm-f2">
-                    @if (nfError()) { <span class="pf-e">{{ nfError() }}</span> }
-                    <button type="button" class="lm-cancel" (click)="cerrarLinea()">Cancelar</button>
-                    <button type="button" class="btn primary" [disabled]="nfGuardando() || nfNombre().trim().length < 2 || (!nfInc().length && !nfObjeto())" (click)="guardarLinea()">
-                      {{ nfGuardando() ? 'Guardando…' : (editId() ? 'Guardar cambios' : 'Guardar y aplicar') }}
-                    </button>
-                    </footer>
-                  </div>
-              }
-
-
-          </section>
-        }
 
         @if (auth.puede('menor:cotizar')) {
           <section class="asig">
