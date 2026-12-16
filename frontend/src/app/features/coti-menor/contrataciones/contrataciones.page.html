@@ -621,6 +621,9 @@
                     <span class="f-name">{{ archivoNombre(a) }}</span>
                     <app-icon name="eye" [size]="15" />
                   </button>
+                  <button type="button" class="f-dl" (click)="descargarArchivo(a)" title="Descargar documento" aria-label="Descargar documento">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+                  </button>
                   <button type="button" class="f-ia" (click)="abrirArchivoIA(a)" title="Preguntarle a la IA sobre este documento" aria-label="Abrir con asistente IA">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>
                   </button>

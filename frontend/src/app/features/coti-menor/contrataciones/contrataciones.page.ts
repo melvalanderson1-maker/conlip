@@ -652,6 +652,21 @@ abrirArchivo(a: any): void {
   }
 
 
+
+  /** Descarga el archivo directamente, sin abrir el visor */
+  descargarArchivo(a: any): void {
+    const nombre = this.archivoNombre(a);
+    this.descargando.set(nombre);
+    setTimeout(() => this.descargando.set(''), 3500);
+    const link = document.createElement('a');
+    link.href = this.archivoUrl(a);
+    link.download = nombre;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   /** Varita mágica: abre el documento con el asistente al costado */
   abrirArchivoIA(a: any): void {
     const nombre = this.archivoNombre(a);

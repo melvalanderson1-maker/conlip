@@ -730,6 +730,8 @@ b { font-weight: 700; }
 /* Varita: solo el icono, sin fondo */
 .f-ia { display: grid; place-items: center; width: 36px; flex: none; border: 0; border-radius: 10px; background: transparent; color: #8b5cf6; cursor: pointer; transition: background .15s, transform .15s; }
 .f-ia:hover { background: rgb(139 92 246 / .12); transform: translateY(-1px); }
+.f-dl { display: grid; place-items: center; width: 36px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--acc-ink); cursor: pointer; transition: background .15s, transform .15s; }
+.f-dl:hover { background: var(--acc-soft); transform: translateY(-1px); }
 .ia-btn { color: #8b5cf6; }
 .ia-btn.on { background: rgb(139 92 246 / .15); }
 /* Panel del asistente: más ancho para que las tablas respiren */
