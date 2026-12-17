@@ -59,7 +59,7 @@ def stats():
 @router.get("/contratos")
 def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: bool = False,
            resultado: str = "", cot: str = "", mias: bool = False, filtro_id: int | None = None,
-           page: int = 1, page_size: int = 25, yo: dict = VER):
+           page: int = 1, page_size: int = 25, bandeja: str = "", yo: dict = VER):
     page_size = min(max(page_size, 1), 100)
     q, objeto = q.strip()[:100], objeto.strip()[:60]
     eid = yo.get("empresa_id")
@@ -101,6 +101,13 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
     if q:
         where.append("(codigo ILIKE ? OR descripcion ILIKE ? OR entidad ILIKE ? OR objeto ILIKE ?)")
         args += [f"%{q}%"] * 4
+    if bandeja in ("seguimiento", "descartado"):
+        where.append("id_contrato IN (SELECT id_contrato FROM marcas_contrato WHERE usuario_id=? AND tipo=?)")
+        args += [yo["id"], bandeja]
+    else:
+        where.append("id_contrato NOT IN (SELECT id_contrato FROM marcas_contrato "
+                     "WHERE usuario_id=? AND tipo='descartado')")
+        args.append(yo["id"])
     w = ("WHERE " + " AND ".join(where)) if where else ""
     con = abrir_db()
     try:
@@ -140,12 +147,19 @@ def listar(q: str = "", estado: int | None = None, objeto: str = "", relevante: 
                 asig.setdefault(x["id_contrato"], []).append(
                     {"para_id": x["para_id"], "para_nombre": x["para_nombre"], "estado": x["estado"]})
         etiq = etiquetar(yo, [dict(r) for r in rows]) if eid else {}
+        marcas = {}
+        if ids:
+            for m in con.execute(
+                    "SELECT id_contrato, tipo FROM marcas_contrato WHERE usuario_id=? AND id_contrato = ANY(?)",
+                    (yo["id"], ids)).fetchall():
+                marcas[m["id_contrato"]] = m["tipo"]
         return {"total": total, "page": page, "page_size": page_size,
                 "items": [{**{k: v for k, v in dict(r).items() if k != "archivos_json"},
                            "n_archivos": (len(json.loads(r["archivos_json"])) if r["archivos_json"] else None),
                            "cot": info.get(r["id_contrato"]),
                            "asig": asig.get(r["id_contrato"], []),
-                           "lineas": etiq.get(r["id_contrato"], [])}
+                           "lineas": etiq.get(r["id_contrato"], []),
+                           "marca": marcas.get(r["id_contrato"], "")}
                           for r in rows]}
     finally:
         con.close()
@@ -324,3 +338,29 @@ def eventos(desde_id: int | None = None):
             if f["detalle"] and len(out["ejemplos"]) < 3:
                 out["ejemplos"].append(f["detalle"])
     return out
+
+
+from pydantic import BaseModel
+
+
+class MarcaIn(BaseModel):
+    tipo: str = ""   # 'seguimiento' | 'descartado' | '' (quitar)
+
+
+@router.put("/menor/marcas/{id_contrato}")
+def marcar(id_contrato: int, d: MarcaIn, yo: dict = VER):
+    if d.tipo not in ("", "seguimiento", "descartado"):
+        raise HTTPException(400, "Tipo inválido")
+    con = abrir_db()
+    try:
+        if not d.tipo:
+            con.execute("DELETE FROM marcas_contrato WHERE usuario_id=? AND id_contrato=?",
+                        (yo["id"], id_contrato))
+        else:
+            con.execute(
+                "INSERT INTO marcas_contrato (usuario_id, id_contrato, tipo) VALUES (?,?,?) "
+                "ON CONFLICT (usuario_id, id_contrato) DO UPDATE SET tipo=EXCLUDED.tipo, creado_en=now()",
+                (yo["id"], id_contrato, d.tipo))
+    finally:
+        con.close()
+    return {"ok": True}

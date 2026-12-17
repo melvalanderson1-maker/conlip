@@ -996,3 +996,18 @@ b { font-weight: 700; }
   .sync-grp { width: 100%; }
   .sync-grp .cot-sync { flex: 1; justify-content: center; width: auto; }
 }
+
+
+
+.bandeja { margin: 0 0 10px; }
+.acc { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+.acc button, .kw-sug button, .as-box button { border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; }
+.acc button:hover, .acc button.on, .kw-sug button.on, .as-box button:hover { border-color: var(--acc); background: var(--soft); }
+.acc .des:hover { border-color: var(--danger); color: var(--danger); }
+.t-desc + td + td + td + td .acc, td .acc { padding: 0 0 6px; }
+.kw-sug, .kw-form { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.kw-form input, .kw-form select { flex: 1; min-width: 140px; height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+.as-bg { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgb(0 0 0 / 45%); }
+.as-box { display: flex; flex-direction: column; gap: 8px; width: min(340px, 92vw); max-height: 80vh; overflow: auto; padding: 18px; border-radius: 16px; background: var(--surface); color: var(--ink); }
+.aviso { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 110; display: flex; gap: 14px; align-items: center; padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: .85rem; }
+.aviso button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }

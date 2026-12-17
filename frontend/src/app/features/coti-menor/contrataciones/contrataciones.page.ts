@@ -19,6 +19,8 @@ import { TiempoRealService } from '../../../core/tiempo-real.service';
 import { VisorDocComponent, vistaWordAntiguo } from '../../../shared/visor-doc/visor-doc.component';
 
 
+import { NgTemplateOutlet } from '@angular/common';
+
 import {
   AsigContrato, AsignacionesService, ESTADOS_ASIG, EstadoAsig, Miembro,
 } from '../asignaciones/asignaciones.service';
@@ -46,6 +48,7 @@ const PAGE_SIZE = 24;
   selector: 'app-menor',
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     IconComponent,
     MenorToastComponent,
     IaChatComponent,
@@ -281,6 +284,7 @@ constructor() {
     if (this.estado() !== '') p['estado'] = this.estado();
     if (this.objeto()) p['objeto'] = this.objeto();
     if (this.relevante()) p['relevante'] = true;
+    if (this.bandeja()) p['bandeja'] = this.bandeja();
     if (this.resultado()) p['resultado'] = this.resultado();
     if (this.filtroSel()) p['filtro_id'] = this.filtroSel();
     if (this.cotFiltro()) {
@@ -528,9 +532,109 @@ recargar(resetPage = true): void {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // ---- Bandejas y marcas (por usuario) ----
+  readonly bandeja = signal<'' | 'seguimiento' | 'descartado'>('');
+  readonly aviso = signal<{ id: number; texto: string; previa: string } | null>(null);
+  private avisoTimer: ReturnType<typeof setTimeout> | null = null;
+
+  marcaDe(c: Contrato): string { return (c as Contrato & { marca?: string }).marca ?? ''; }
+
+  setBandeja(b: '' | 'seguimiento' | 'descartado'): void {
+    this.bandeja.set(b);
+    this.estado.set(b ? '' : '2');   // en seguimiento y descartadas se ven todos los estados
+    this.resultado.set('');
+    this.recargar();
+  }
+
+  marcar(id: number, tipo: string, previa: string): void {
+    this.http.put(`${API}/menor/marcas/${id}`, { tipo }).subscribe({
+      next: () => {
+        const texto = tipo === 'descartado' ? 'Descartada solo para ti'
+          : tipo === 'seguimiento' ? 'Agregada a En seguimiento' : 'Marca quitada';
+        this.aviso.set({ id, texto, previa });
+        if (this.avisoTimer) clearTimeout(this.avisoTimer);
+        this.avisoTimer = setTimeout(() => this.aviso.set(null), 6000);
+        this.recargar(false);
+      },
+      error: () => this.error.set('No se pudo guardar el cambio.'),
+    });
+  }
+
+  deshacer(): void {
+    const a = this.aviso();
+    if (!a) return;
+    this.marcar(a.id, a.previa, '');
+    this.aviso.set(null);
+  }
+
+  // ---- Asignar desde la lista ----
+  readonly asignarA = signal<Contrato | null>(null);
+
+  abrirAsignar(c: Contrato): void {
+    this.errorAsig.set('');
+    this.asignarA.set(c);
+    if (!this.equipo().length) {
+      this.asigApi.equipo().subscribe({ next: (e) => this.equipo.set(e), error: () => this.errorAsig.set('No se pudo cargar el equipo') });
+    }
+  }
+
+  asignarRapido(c: Contrato, para: number | undefined): void {
+    if (!para || this.asignando()) return;
+    this.asignando.set(true);
+    this.asigApi.crear({ id_contrato: c.id_contrato, asignado_a: para, nota: null }).subscribe({
+      next: () => { this.asignando.set(false); this.asignarA.set(null); this.recargar(false); },
+      error: (e: any) => {
+        this.asignando.set(false);
+        this.asignarA.set(c);
+        this.errorAsig.set(typeof e?.error?.detail === 'string' ? e.error.detail : 'No se pudo asignar');
+      },
+    });
+  }
+
+  // ---- Palabra clave desde el detalle ----
+  readonly palabra = signal<string>('');
+  readonly lineaDest = signal<string>('');
+  readonly lineaNueva = signal<string>('');
+  readonly msgPalabra = signal<string>('');
+
+  palabrasDe(texto: string | null | undefined): string[] {
+    const omitir = ['adquisicion', 'adquisición', 'contratacion', 'contratación', 'servicio', 'para', 'gerencia', 'regional', 'marco'];
+    const lista = (texto ?? '').toLowerCase().match(/[a-záéíóúñü]{4,}/g) ?? [];
+    return [...new Set(lista)].filter(p => !omitir.includes(p)).slice(0, 14);
+  }
+
+  guardarPalabra(): void {
+    const p = this.palabra().trim();
+    const destino = this.lineaDest();
+    const f = this.filtros().find(x => String(x.id) === destino);
+    const nombre = this.lineaNueva().trim();
+    if (p.length < 2 || !destino || (destino === 'nueva' && nombre.length < 2)) {
+      this.msgPalabra.set('Completa la palabra y la línea.');
+      return;
+    }
+    if (f && f.incluir.length >= 30) { this.msgPalabra.set('Esa línea ya tiene 30 palabras.'); return; }
+    const req = f
+      ? this.http.put(`${API}/menor/filtros/${f.id}`, {
+          nombre: f.nombre, incluir: [...new Set([...f.incluir, p])], excluir: f.excluir,
+          objeto: f.objeto, compartido: f.compartido === 1,
+        })
+      : this.http.post(`${API}/menor/filtros`, { nombre, incluir: [p], excluir: [], objeto: '', compartido: true });
+    req.subscribe({
+      next: () => {
+        this.msgPalabra.set(`"${p}" guardada en ${f ? f.nombre : nombre}.`);
+        this.palabra.set('');
+        this.lineaNueva.set('');
+        this.cargarFiltros();
+        this.recargar(false);
+      },
+      error: () => this.msgPalabra.set('No se pudo guardar.'),
+    });
+  }
+
   // ---- Detalle (drawer) ----
   abrir(c: Contrato): void {
     this.itemAbierto.set(null);
+    this.palabra.set(''); this.lineaDest.set(''); this.lineaNueva.set(''); this.msgPalabra.set('');
     this.sel.set({ ...c, archivos: undefined });
     this.errorAsig.set('');
     this.cargarAsignacionesContrato(c.id_contrato);

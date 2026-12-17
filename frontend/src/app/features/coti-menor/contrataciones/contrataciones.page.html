@@ -318,6 +318,12 @@
     }
   </section>
 
+  <div class="seg bandeja" role="group" aria-label="Bandeja">
+    <button type="button" [class.on]="bandeja() === ''" (click)="setBandeja('')">Oportunidades</button>
+    <button type="button" [class.on]="bandeja() === 'seguimiento'" (click)="setBandeja('seguimiento')">En seguimiento</button>
+    <button type="button" [class.on]="bandeja() === 'descartado'" (click)="setBandeja('descartado')">Descartadas</button>
+  </div>
+
   <div class="resumen">
     <span>Mostrando <b>{{ lista()?.items?.length ?? 0 }}</b> de <b>{{ (lista()?.total ?? 0).toLocaleString('es-PE') }}</b> contratos</span>
     <span>Página <b>{{ page() }}</b> de <b>{{ totalPages() }}</b></span>
@@ -426,6 +432,9 @@
             </div>
           </div>
 
+
+          <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c }" />
+
           <div class="c-foot">
             <span class="publicado" [title]="'Publicado: ' + fecha(c.fec_publica)">
               <app-icon name="clock" [size]="13" /> Publicado {{ hace(c.fec_publica) }}
@@ -527,6 +536,7 @@
                 }
               </td>
               <td class="c t-act">
+                <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c }" />
                 <div class="acts">
                   @if (disp) {
                     <button type="button" class="ojo cot" (click)="cotizar(c); $event.stopPropagation()">
@@ -601,6 +611,33 @@
             </div>
           }
         </section>
+
+
+                @if (!auth.esSuperadmin()) {
+          <section>
+            <h3 class="p-sec"><app-icon name="tag" [size]="15" /> Agregar palabra clave a mis líneas</h3>
+            <div class="kw-sug">
+              @for (p of palabrasDe(d.descripcion); track p) {
+                <button type="button" [class.on]="palabra() === p" (click)="palabra.set(p)">{{ p }}</button>
+              }
+            </div>
+            <div class="kw-form">
+              <input placeholder="Palabra o frase" [value]="palabra()" (input)="palabra.set($any($event.target).value)" />
+              <select aria-label="Línea de negocio" (change)="lineaDest.set($any($event.target).value)">
+                <option value="" [selected]="!lineaDest()">Elegir línea…</option>
+                @for (f of filtros(); track f.id) {
+                  @if (f.es_mio) { <option [value]="f.id" [selected]="lineaDest() === '' + f.id">{{ f.nombre }}</option> }
+                }
+                <option value="nueva" [selected]="lineaDest() === 'nueva'">+ Crear línea nueva</option>
+              </select>
+              @if (lineaDest() === 'nueva') {
+                <input placeholder="Nombre de la línea" maxlength="60" [value]="lineaNueva()" (input)="lineaNueva.set($any($event.target).value)" />
+              }
+              <button type="button" class="btn primary" (click)="guardarPalabra()">Guardar palabra</button>
+            </div>
+            @if (msgPalabra()) { <p class="muted" role="status">{{ msgPalabra() }}</p> }
+          </section>
+        }
 
         <!-- Archivos -->
         <section class="arch">
@@ -799,3 +836,43 @@
 
 
 
+<ng-template #acciones let-c>
+  <div class="acc" (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
+    <button type="button" [class.on]="marcaDe(c) === 'seguimiento'"
+            (click)="marcar(c.id_contrato, marcaDe(c) === 'seguimiento' ? '' : 'seguimiento', marcaDe(c))">
+      {{ marcaDe(c) === 'seguimiento' ? '★ Siguiendo' : '☆ Seguir' }}
+    </button>
+    @if (auth.puede('menor:cotizar')) {
+      <button type="button" (click)="asignarRapido(c, auth.usuario()?.id)">Asignarme</button>
+      <button type="button" (click)="abrirAsignar(c)">Asignar…</button>
+    }
+    @if (marcaDe(c) === 'descartado') {
+      <button type="button" (click)="marcar(c.id_contrato, '', 'descartado')">Restaurar</button>
+    } @else {
+      <button type="button" class="des" title="Ocultar solo para mí" (click)="marcar(c.id_contrato, 'descartado', marcaDe(c))">Descartar</button>
+    }
+  </div>
+</ng-template>
+
+@if (asignarA(); as c) {
+  <div class="as-bg" (click)="asignarA.set(null)">
+    <div class="as-box" role="dialog" aria-modal="true" aria-label="Asignar responsable" (click)="$event.stopPropagation()">
+      <b>Asignar responsable</b>
+      <small>{{ c.codigo }}</small>
+      @for (m of equipo(); track m.id) {
+        <button type="button" [disabled]="asignando()" (click)="asignarRapido(c, m.id)">
+          {{ m.id === auth.usuario()?.id ? 'Yo (' + m.nombre + ')' : m.nombre }}
+        </button>
+      }
+      @if (errorAsig()) { <p class="sesion-error">{{ errorAsig() }}</p> }
+      <button type="button" (click)="asignarA.set(null)">Cancelar</button>
+    </div>
+  </div>
+}
+
+@if (aviso(); as a) {
+  <div class="aviso" role="status">
+    <span>{{ a.texto }}</span>
+    <button type="button" (click)="deshacer()">Deshacer</button>
+  </div>
+}
