@@ -58,9 +58,9 @@ interface FiltroMenor {
             }
           </div>
           <div class="tipos">
-            <button type="button" class="pill" [class.on]="filtro() === ''" (click)="setFiltro('')">Todas</button>
+            <button type="button" class="pill" [class.on]="filtro() === ''" (click)="setFiltro('')">Todas <span class="cnt">{{ conteos()[''] ?? 0 }}</span></button>
             @for (s of estados; track s) {
-              <button type="button" class="pill" [class.on]="filtro() === s" (click)="setFiltro(s)">{{ nombreEstado(s) }}</button>
+              <button type="button" class="pill" [class.on]="filtro() === s" (click)="setFiltro(s)">{{ nombreEstado(s) }} <span class="cnt">{{ conteos()[s] ?? 0 }}</span></button>
             }
           </div>
         </div>
@@ -94,13 +94,9 @@ interface FiltroMenor {
 
               <div class="cd-code">
                 <b [title]="a.codigo">{{ a.codigo }}</b>
-                <button type="button" class="cp" [class.ok]="copiado() === a.codigo" title="Copiar código"
+                <button type="button" class="cp" title="Copiar código"
                         [attr.aria-label]="'Copiar código ' + a.codigo" (click)="copiar(a.codigo, $event)">
-                  @if (copiado() === a.codigo) {
-                    <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
-                  } @else {
-                    <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-                  }
+                  <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
                 </button>
               </div>
 
@@ -162,18 +158,18 @@ interface FiltroMenor {
 
             <div class="dock" role="toolbar" aria-label="Acciones de la asignación"
                 (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
-              <button type="button" class="ib" [class.on]="siguiendo().has(a.id_contrato)" [attr.aria-pressed]="siguiendo().has(a.id_contrato)"
+              <button type="button" class="ib seg" [class.on]="siguiendo().has(a.id_contrato)" [attr.aria-pressed]="siguiendo().has(a.id_contrato)"
                       [attr.title]="siguiendo().has(a.id_contrato) ? 'Dejar de seguir' : 'Seguir'" aria-label="Seguir" (click)="toggleSeguir(a)">
-                <svg class="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
+                <svg class="bm" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               </button>
 
               @if (auth.puede('menor:cotizar')) {
                 @if (a.para_id !== auth.usuario()?.id) {
-                  <button type="button" class="ib" title="Asignarme" aria-label="Asignarme" (click)="asignarRapido(a, auth.usuario()?.id)">
+                  <button type="button" class="ib me" title="Asignarme" aria-label="Asignarme" (click)="asignarRapido(a, auth.usuario()?.id)">
                     <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
                   </button>
                 }
-                <button type="button" class="ib" title="Asignar a otra persona" aria-label="Asignar a otra persona" (click)="abrirAsignar(a)">
+                <button type="button" class="ib otro" title="Asignar a otra persona" aria-label="Asignar a otra persona" (click)="abrirAsignar(a)">
                   <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
                 </button>
               }
@@ -184,10 +180,6 @@ interface FiltroMenor {
                   <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/></svg>
                 </button>
               }
-
-              <button type="button" class="ib" title="Ver detalle" aria-label="Ver detalle" (click)="abrir(a)">
-                <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
 
               @if (disp) {
                 <button type="button" class="ib cot" title="Cotizar" aria-label="Cotizar" (click)="cotizar(a)">
@@ -502,7 +494,7 @@ interface FiltroMenor {
       </div>
     }
 
-    
+
     <!-- ===== Modal de cotizar ===== -->
     @if (cotizando(); as cz) {
       <app-cotizar-modal [contrato]="cz" (cerrar)="cerrarCotizar()" />
@@ -518,6 +510,10 @@ interface FiltroMenor {
           <span class="bar"><i></i></span>
         </div>
       </div>
+    }
+
+    @if (copiado()) {
+      <div class="toast-copia" role="status" aria-live="polite">Código copiado</div>
     }
   `,
   styles: [`
@@ -623,6 +619,19 @@ export class AsignacionesPage implements OnInit {
   readonly filtro = signal<'' | EstadoAsig>('');
   readonly items = signal<Asignacion[]>([]);
   readonly cargando = signal<boolean>(false);
+
+  readonly conteos = signal<Record<string, number>>({});
+
+  private refrescarConteos(): void {
+    this.asigApi.listar(this.ambito(), '').subscribe({
+      next: (t) => {
+        const c: Record<string, number> = { '': t.length };
+        for (const a of t) c[a.estado] = (c[a.estado] ?? 0) + 1;
+        this.conteos.set(c);
+      },
+      error: () => undefined,
+    });
+  }
   readonly error = signal<string>('');
   /** Ids que llegaron sin ver: conservan la etiqueta "Nueva" mientras estés en esta pantalla. */
   private readonly nuevas = signal<Set<number>>(new Set<number>());
@@ -704,6 +713,7 @@ export class AsignacionesPage implements OnInit {
         this.items.set(l);
         this.cargando.set(false);
         this.error.set('');
+        this.refrescarConteos();
         if (this.ambito() === 'mias') this.marcarVistas(l);
       },
       error: (e: HttpErrorResponse) => {
@@ -827,6 +837,7 @@ export class AsignacionesPage implements OnInit {
       next: () => {
         this.items.update((l) => l.map((x) => (x.id === id ? { ...x, estado } : x)));
         this.asigsContrato.update((l) => l.map((x) => (x.id === id ? { ...x, estado } : x)));
+        this.refrescarConteos();
       },
       error: (e: HttpErrorResponse) => this.error.set(typeof e.error?.detail === 'string' ? e.error.detail : 'No se pudo cambiar'),
     });
@@ -838,6 +849,7 @@ export class AsignacionesPage implements OnInit {
       next: () => {
         this.items.update((l) => l.filter((x) => x.id !== id));
         this.asigsContrato.update((l) => l.filter((x) => x.id !== id));
+        this.refrescarConteos();
       },
       error: (e: HttpErrorResponse) => this.error.set(typeof e.error?.detail === 'string' ? e.error.detail : 'No se pudo quitar'),
     });

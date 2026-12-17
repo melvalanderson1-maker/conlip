@@ -273,6 +273,7 @@ constructor() {
     interval(30_000).pipe(takeUntilDestroyed()).subscribe(() => this.cargarSesion());
 
     this.load$.next();
+    this.cargarConteos();
   }
 
   private params(): Record<string, string | number | boolean> {
@@ -294,18 +295,19 @@ constructor() {
     return p;
   }
 
-recargar(resetPage = true): void {
-  if (resetPage) this.page.set(1);
+  recargar(resetPage = true): void {
+    if (resetPage) this.page.set(1);
 
-  // Actualizar listado de contrataciones
-  this.load$.next();
+    // Actualizar listado de contrataciones
+    this.load$.next();
 
-  // Actualizar estadísticas
-  this.api.stats().subscribe({
-    next: (s: Stats) => this.stats.set(s),
-    error: () => {}
-  });
-}
+    // Actualizar estadísticas y contadores de bandejas
+    this.api.stats().subscribe({
+      next: (s: Stats) => this.stats.set(s),
+      error: () => {},
+    });
+    this.cargarConteos();
+  }
 
   // ---- Acciones de filtros ----
   buscar(texto: string): void { this.q.set(texto); this.recargar(); }
@@ -574,6 +576,18 @@ recargar(resetPage = true): void {
 
   // ---- Bandejas y marcas (por usuario) ----
   readonly bandeja = signal<'' | 'seguimiento' | 'descartado'>('');
+
+  readonly cntBandeja = signal<{ seguimiento: number; descartado: number }>({ seguimiento: 0, descartado: 0 });
+  readonly cntOportunidades = computed<number>(() => this.stats()?.por_estado['2'] ?? 0);
+
+  private cargarConteos(): void {
+    for (const b of ['seguimiento', 'descartado'] as const) {
+      this.api.contratos({ page: 1, page_size: 1, bandeja: b }).subscribe({
+        next: (r: Lista) => this.cntBandeja.update(c => ({ ...c, [b]: r.total })),
+        error: () => undefined,
+      });
+    }
+  }
   readonly aviso = signal<{ id: number; texto: string; previa: string } | null>(null);
   private avisoTimer: ReturnType<typeof setTimeout> | null = null;
 

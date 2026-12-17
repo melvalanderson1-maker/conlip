@@ -1016,7 +1016,7 @@ b { font-weight: 700; }
 .card.cd.t-warn { --tone: var(--warn); }
 .card.cd.t-danger { --tone: var(--danger); }
 .card.cd.t-off { --tone: var(--line-2); }
-.card.cd::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--tone); }
+
 .cd-in { display: flex; flex-direction: column; gap: 11px; flex: 1; padding: 16px 16px 12px; min-width: 0; }
 .cd-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cd-head .badge { padding: 4px 10px; }
@@ -1117,3 +1117,53 @@ b { font-weight: 700; }
 /* ---------- Aviso (deshacer) ---------- */
 .aviso { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 110; display: flex; gap: 14px; align-items: center; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: .85rem; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .5); }
 .aviso button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+
+/* =====================================================
+   Card clásica + acciones con color + contadores + toast
+   ===================================================== */
+.c-cod { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c-cod .codigo { min-width: 0; }
+
+/* Zona de acciones dentro de la card */
+.c-foot .dock { padding: 0; border: 0; background: none; gap: 6px; }
+.c-foot .dock .ib { height: 36px; }
+
+/* Cada icono con su color */
+.ib { --ic: var(--muted); color: var(--ic); }
+.ib.seg  { --ic: #f59e0b; }
+.ib.me   { --ic: var(--info); }
+.ib.otro { --ic: var(--vio); }
+.ib.des  { --ic: var(--danger); }
+.ib.rest { --ic: var(--ok); }
+.ib:not(.cot) { border-color: color-mix(in srgb, var(--ic) 28%, var(--line-2)); background: color-mix(in srgb, var(--ic) 7%, var(--surface)); }
+.ib:not(.cot):hover { color: var(--ic); border-color: var(--ic); background: color-mix(in srgb, var(--ic) 16%, var(--surface)); }
+.ib.on { color: var(--ic); border-color: var(--ic); background: color-mix(in srgb, var(--ic) 16%, var(--surface)); }
+.ib.on svg.bm, .ib.on svg.star { fill: currentColor; }
+
+/* Contadores (bandejas y filtros) */
+.cnt {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 2px;
+  border-radius: 999px; background: var(--chip); color: var(--muted);
+  font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.seg button.on .cnt { background: rgb(255 255 255 / .25); color: var(--on-pri); }
+.pill { display: inline-flex; align-items: center; gap: 6px; }
+.pill.on .cnt { background: var(--surface); color: var(--acc-ink); }
+
+/* Pestañas de bandeja con icono */
+.bandeja button { display: inline-flex; align-items: center; gap: 7px; }
+.bandeja button svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bandeja .b-op svg { color: var(--acc); }
+.bandeja .b-sg svg { color: #f59e0b; }
+.bandeja .b-ds svg { color: var(--danger); }
+.bandeja button.on svg { color: var(--on-pri); }
+
+/* Toast al copiar código */
+.toast-copia {
+  position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 130; pointer-events: none;
+  padding: 10px 20px; border-radius: 999px; background: var(--ink); color: var(--surface);
+  font-size: .85rem; font-weight: 600; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .5);
+  animation: toastin .2s ease-out;
+}
+@keyframes toastin { from { opacity: 0; transform: translate(-50%, 8px); } }
