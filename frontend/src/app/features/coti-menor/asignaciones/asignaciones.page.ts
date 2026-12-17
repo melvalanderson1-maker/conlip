@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, HostListener, OnInit, computed, effect, inject, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 
 import { VisorDocComponent } from '../../../shared/visor-doc/visor-doc.component';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -19,6 +19,11 @@ import {
 type TipoVisor = 'pdf' | 'imagen' | 'docx' | 'otro';
 interface Visor { nombre: string; url: string; tipo: TipoVisor; id?: string | number; }
 interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: string; }
+
+interface FiltroMenor {
+  id: number; nombre: string; incluir: string[]; excluir: string[];
+  objeto: string; compartido: number; autor: string; es_mio: boolean; conteo: number;
+}
 
 
 @Component({
@@ -77,22 +82,28 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
           @let ini = fechaPartes(a.fec_ini_cot);
           @let fin = fechaPartes(a.fec_fin_cot);
           @let q = asgQuien(a);
-          <article class="card" [class.disp]="disp" [class.nueva]="esNueva(a)" [attr.data-obj]="a.objeto"
-                   (click)="abrir(a)" tabindex="0" (keyup.enter)="abrir(a)">
+          <article class="card cd t-{{ e.tipo }}" [class.disp]="disp" [class.nueva]="esNueva(a)" [attr.data-obj]="a.objeto"
+                  (click)="abrir(a)" tabindex="0" (keyup.enter)="abrir(a)">
+            <div class="cd-in">
 
-            <div class="c-top">
-              <span class="badge e{{ a.id_estado }}">{{ a.estado_contrato }}</span>
-              <span class="tile"><app-icon name="file" [size]="20" /></span>
-              <div class="c-id">
-                <div class="codigo" [title]="a.codigo">{{ a.codigo }}</div>
-                <div class="c-sub">
-                  <span class="tipo" [title]="tipoLabel(a.objeto)">{{ tipoLabel(a.objeto) }}</span>
-                  @if (esNueva(a)) { <span class="tag-nueva">Nueva</span> }
-                </div>
+              <div class="cd-head">
+                <span class="badge e{{ a.id_estado }}">{{ a.estado_contrato }}</span>
+                <span class="cd-tipo" [title]="tipoLabel(a.objeto)">{{ tipoLabel(a.objeto) }}</span>
+                @if (esNueva(a)) { <span class="tag-nueva">Nueva</span> }
               </div>
-            </div>
 
-            <div class="c-body">
+              <div class="cd-code">
+                <b [title]="a.codigo">{{ a.codigo }}</b>
+                <button type="button" class="cp" [class.ok]="copiado() === a.codigo" title="Copiar código"
+                        [attr.aria-label]="'Copiar código ' + a.codigo" (click)="copiar(a.codigo, $event)">
+                  @if (copiado() === a.codigo) {
+                    <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+                  } @else {
+                    <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                  }
+                </button>
+              </div>
+
               <h3 [title]="a.descripcion">{{ a.descripcion }}</h3>
 
               <div class="ent" [title]="a.entidad"><app-icon name="building" [size]="14" /> <span>{{ a.entidad }}</span></div>
@@ -143,22 +154,53 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
                   <b><app-icon name="clip" [size]="13" /> {{ conteoArch()[a.id_contrato] ?? '—' }}</b>
                 </div>
               </div>
+
+              @if (a.id_estado === 2) {
+                <div class="cd-bar" aria-hidden="true"><i [style.width.%]="progreso(a.id_estado, a.fec_ini_cot, a.fec_fin_cot)"></i></div>
+              }
             </div>
 
-            <div class="c-foot">
+            <div class="dock" role="toolbar" aria-label="Acciones de la asignación"
+                (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
+              <button type="button" class="ib" [class.on]="siguiendo().has(a.id_contrato)" [attr.aria-pressed]="siguiendo().has(a.id_contrato)"
+                      [attr.title]="siguiendo().has(a.id_contrato) ? 'Dejar de seguir' : 'Seguir'" aria-label="Seguir" (click)="toggleSeguir(a)">
+                <svg class="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
+              </button>
+
+              @if (auth.puede('menor:cotizar')) {
+                @if (a.para_id !== auth.usuario()?.id) {
+                  <button type="button" class="ib" title="Asignarme" aria-label="Asignarme" (click)="asignarRapido(a, auth.usuario()?.id)">
+                    <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+                  </button>
+                }
+                <button type="button" class="ib" title="Asignar a otra persona" aria-label="Asignar a otra persona" (click)="abrirAsignar(a)">
+                  <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+                </button>
+              }
+
+              @if (puedeQuitar(a.por_id, a.para_id)) {
+                <button type="button" class="ib des" [attr.title]="a.por_id === a.para_id ? 'Quitar mi auto-asignación' : 'Quitar asignación'"
+                        aria-label="Quitar asignación" (click)="quitar(a.id, a.codigo)">
+                  <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/></svg>
+                </button>
+              }
+
+              <button type="button" class="ib" title="Ver detalle" aria-label="Ver detalle" (click)="abrir(a)">
+                <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+
+              @if (disp) {
+                <button type="button" class="ib cot" title="Cotizar" aria-label="Cotizar" (click)="cotizar(a)">
+                  <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
+                  <span class="lbl">Cotizar</span>
+                </button>
+              }
+            </div>
+
+            <div class="cd-foot">
               <span class="publicado" [title]="'Publicado: ' + fecha(a.fec_publica)">
                 <app-icon name="clock" [size]="13" /> Publicado {{ hace(a.fec_publica) }}
               </span>
-              @if (disp) {
-                <button type="button" class="cta" (click)="cotizar(a); $event.stopPropagation()">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
-                  Cotizar
-                </button>
-              } @else {
-                <button type="button" class="cta ghost" (click)="abrir(a); $event.stopPropagation()">
-                  <app-icon name="eye" [size]="14" /> Ver detalle
-                </button>
-              }
             </div>
           </article>
         } @empty {
@@ -213,6 +255,32 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
                 </div>
               }
             </section>
+
+            @if (!auth.esSuperadmin()) {
+              <section>
+                <h3 class="p-sec"><app-icon name="tag" [size]="15" /> Agregar palabra clave a mis líneas</h3>
+                <div class="kw-sug">
+                  @for (p of palabrasDe(d.descripcion); track p) {
+                    <button type="button" [class.on]="palabra() === p" (click)="palabra.set(p)">{{ p }}</button>
+                  }
+                </div>
+                <div class="kw-form">
+                  <input placeholder="Palabra o frase" [value]="palabra()" (input)="palabra.set($any($event.target).value)" />
+                  <select aria-label="Línea de negocio" (change)="lineaDest.set($any($event.target).value)">
+                    <option value="" [selected]="!lineaDest()">Elegir línea…</option>
+                    @for (f of filtros(); track f.id) {
+                      @if (f.es_mio) { <option [value]="f.id" [selected]="lineaDest() === '' + f.id">{{ f.nombre }}</option> }
+                    }
+                    <option value="nueva" [selected]="lineaDest() === 'nueva'">+ Crear línea nueva</option>
+                  </select>
+                  @if (lineaDest() === 'nueva') {
+                    <input placeholder="Nombre de la línea" maxlength="60" [value]="lineaNueva()" (input)="lineaNueva.set($any($event.target).value)" />
+                  }
+                  <button type="button" class="btn primary" (click)="guardarPalabra()">Guardar palabra</button>
+                </div>
+                @if (msgPalabra()) { <p class="muted" role="status">{{ msgPalabra() }}</p> }
+              </section>
+            }
 
             <section class="arch">
               <h3 class="p-sec"><app-icon name="clip" [size]="15" /> Archivos
@@ -404,6 +472,37 @@ interface Est { tipo: 'ok' | 'warn' | 'danger' | 'off'; label: string; valor: st
       <app-visor-doc [nombre]="v.nombre" [url]="v.url" [tipo]="v.tipo" [id]="v.id ?? null"
                      [idContrato]="sel()?.id_contrato ?? null" [conChat]="conChat()" (cerrar)="cerrarVisor()" />
     }
+
+
+    @if (asignarA(); as c) {
+      <div class="as-bg" (click)="asignarA.set(null)">
+        <div class="as-box" role="dialog" aria-modal="true" aria-label="Asignar responsable" (click)="$event.stopPropagation()">
+          <header class="as-h">
+            <div>
+              <b>Asignar responsable</b>
+              <small>{{ c.codigo }}</small>
+            </div>
+            <button type="button" class="x" aria-label="Cerrar" (click)="asignarA.set(null)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </header>
+          <p class="as-sub">Toca a la persona para asignarle este contrato.</p>
+          <div class="as-grid">
+            @for (m of equipo(); track m.id) {
+              <button type="button" class="miembro" [disabled]="asignando()" [attr.title]="m.nombre" (click)="asignarRapido(c, m.id)">
+                <span class="av t{{ tono(m.id) }}">{{ iniciales(m.nombre) }}</span>
+                <span class="m-name">{{ m.id === auth.usuario()?.id ? 'Yo' : m.nombre }}</span>
+              </button>
+            } @empty {
+              <span class="muted">Cargando equipo…</span>
+            }
+          </div>
+          @if (errorAsig()) { <p class="sesion-error">{{ errorAsig() }}</p> }
+        </div>
+      </div>
+    }
+
+    
     <!-- ===== Modal de cotizar ===== -->
     @if (cotizando(); as cz) {
       <app-cotizar-modal [contrato]="cz" (cerrar)="cerrarCotizar()" />
@@ -498,6 +597,26 @@ export class AsignacionesPage implements OnInit {
   readonly auth: AuthService = inject(AuthService);
   readonly rt: TiempoRealService = inject(TiempoRealService);
 
+
+  private readonly http: HttpClient = inject(HttpClient);
+
+  // ---- Copiar código ----
+  readonly copiado = signal<string>('');
+  private copiadoT: ReturnType<typeof setTimeout> | null = null;
+
+  // ---- Seguir (marca por usuario) ----
+  readonly siguiendo = signal<Set<number>>(new Set<number>());
+
+  // ---- Asignar a otra persona (modal) ----
+  readonly asignarA = signal<Asignacion | null>(null);
+
+  // ---- Palabra clave desde el detalle ----
+  readonly filtros = signal<FiltroMenor[]>([]);
+  readonly palabra = signal<string>('');
+  readonly lineaDest = signal<string>('');
+  readonly lineaNueva = signal<string>('');
+  readonly msgPalabra = signal<string>('');
+
   // ---- Lista ----
   readonly estados: EstadoAsig[] = LISTA_ESTADOS;
   readonly ambito = signal<Ambito>('mias');
@@ -559,16 +678,17 @@ export class AsignacionesPage implements OnInit {
 
     // Bloquea el scroll del fondo mientras haya drawer o modal abierto
     effect(() => {
-      document.body.style.overflow = this.sel() || this.visor() || this.cotizando() ? 'hidden' : '';
+      document.body.style.overflow = this.sel() || this.visor() || this.cotizando() || this.asignarA() ? 'hidden' : '';
     });
   }
 
-  ngOnInit(): void { this.cargar(); }
+  ngOnInit(): void { this.cargar(); this.cargarFiltros(); }
 
   // Esc: primero cierra el documento, luego el drawer (el modal de cotizar maneja su propio Esc)
   @HostListener('document:keydown.escape')
   onEsc(): void {
     if (this.cotizando()) return;
+    if (this.asignarA()) { this.asignarA.set(null); return; }
     if (this.visor()) this.cerrarVisor();
     else if (this.sel()) this.cerrar();
   }
@@ -626,6 +746,7 @@ export class AsignacionesPage implements OnInit {
     const base = this.aContrato(a);
     this.selAsigId.set(a.id);
     this.itemAbierto.set(null);
+    this.palabra.set(''); this.lineaDest.set(''); this.lineaNueva.set(''); this.msgPalabra.set('');
     this.errorAsig.set('');
     this.sel.set({ ...base, archivos: undefined });
     this.cargarAsignacionesContrato(a.id_contrato);
@@ -739,6 +860,113 @@ export class AsignacionesPage implements OnInit {
     const por = a.por_id === a.para_id ? 'auto-asignada' : 'por ' + this.primerNombre(a.por_nombre);
     return `${por} · ${this.hace(a.creado_en)}`;
   }
+
+
+    // ---- Copiar código ----
+  async copiar(texto: string, ev: Event): Promise<void> {
+    ev.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch { /* sin permiso */ }
+      ta.remove();
+    }
+    this.copiado.set(texto);
+    if (this.copiadoT) clearTimeout(this.copiadoT);
+    this.copiadoT = setTimeout(() => this.copiado.set(''), 1600);
+  }
+
+  progreso(idEstado: number, iniCot: string | null | undefined, finCot: string | null | undefined): number {
+    const ini = this.parse(iniCot);
+    const fin = this.parse(finCot);
+    if (!ini || !fin || idEstado !== 2) return 0;
+    const total = fin.getTime() - ini.getTime();
+    if (total <= 0) return 100;
+    return Math.min(100, Math.max(0, ((Date.now() - ini.getTime()) / total) * 100));
+  }
+
+  // ---- Seguir ----
+  toggleSeguir(a: Asignacion): void {
+    const on = this.siguiendo().has(a.id_contrato);
+    this.http.put(`${API}/menor/marcas/${a.id_contrato}`, { tipo: on ? '' : 'seguimiento' }).subscribe({
+      next: () => this.siguiendo.update((s) => {
+        const n = new Set(s);
+        if (on) n.delete(a.id_contrato); else n.add(a.id_contrato);
+        return n;
+      }),
+      error: () => this.error.set('No se pudo guardar el cambio.'),
+    });
+  }
+
+  // ---- Asignar desde la card ----
+  abrirAsignar(a: Asignacion): void {
+    this.errorAsig.set('');
+    this.asignarA.set(a);
+    if (!this.equipo().length) {
+      this.asigApi.equipo().subscribe({ next: (e) => this.equipo.set(e), error: () => this.errorAsig.set('No se pudo cargar el equipo') });
+    }
+  }
+
+  asignarRapido(a: Asignacion, para: number | undefined): void {
+    if (!para || this.asignando()) return;
+    this.asignando.set(true);
+    this.asigApi.crear({ id_contrato: a.id_contrato, asignado_a: para, nota: null }).subscribe({
+      next: () => { this.asignando.set(false); this.asignarA.set(null); this.cargar(); },
+      error: (e: any) => {
+        this.asignando.set(false);
+        this.errorAsig.set(typeof e?.error?.detail === 'string' ? e.error.detail : 'No se pudo asignar');
+      },
+    });
+  }
+
+  // ---- Palabra clave ----
+  cargarFiltros(): void {
+    if (this.auth.esSuperadmin()) return;
+    this.http.get<FiltroMenor[]>(`${API}/menor/filtros`).subscribe({
+      next: (l) => this.filtros.set(l),
+      error: () => undefined,
+    });
+  }
+
+  palabrasDe(texto: string | null | undefined): string[] {
+    const omitir = ['adquisicion', 'adquisición', 'contratacion', 'contratación', 'servicio', 'para', 'gerencia', 'regional', 'marco'];
+    const lista = (texto ?? '').toLowerCase().match(/[a-záéíóúñü]{4,}/g) ?? [];
+    return [...new Set(lista)].filter((p) => !omitir.includes(p)).slice(0, 14);
+  }
+
+  guardarPalabra(): void {
+    const p = this.palabra().trim();
+    const destino = this.lineaDest();
+    const f = this.filtros().find((x) => String(x.id) === destino);
+    const nombre = this.lineaNueva().trim();
+    if (p.length < 2 || !destino || (destino === 'nueva' && nombre.length < 2)) {
+      this.msgPalabra.set('Completa la palabra y la línea.');
+      return;
+    }
+    if (f && f.incluir.length >= 30) { this.msgPalabra.set('Esa línea ya tiene 30 palabras.'); return; }
+    const req = f
+      ? this.http.put(`${API}/menor/filtros/${f.id}`, {
+          nombre: f.nombre, incluir: [...new Set([...f.incluir, p])], excluir: f.excluir,
+          objeto: f.objeto, compartido: f.compartido === 1,
+        })
+      : this.http.post(`${API}/menor/filtros`, { nombre, incluir: [p], excluir: [], objeto: '', compartido: true });
+    req.subscribe({
+      next: () => {
+        this.msgPalabra.set(`"${p}" guardada en ${f ? f.nombre : nombre}.`);
+        this.palabra.set('');
+        this.lineaNueva.set('');
+        this.cargarFiltros();
+      },
+      error: () => this.msgPalabra.set('No se pudo guardar.'),
+    });
+  }
+
 
   // ---- Archivos y visor ----
   archivoNombre(a: any): string { return a?.nombre ?? 'archivo.pdf'; }

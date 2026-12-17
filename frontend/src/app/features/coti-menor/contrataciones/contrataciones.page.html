@@ -339,17 +339,12 @@
       @for (c of lista()?.items ?? []; track c.id_contrato) {
         @let e = est(c);
         @let disp = disponible(c);
-        <article class="card" [class.disp]="disp" [attr.data-obj]="c.objeto" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
+        <article class="card cd t-{{ e.tipo }}" [class.disp]="disp" [attr.data-obj]="c.objeto" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
+          <div class="cd-in">
 
-          <!-- Bloque superior -->
-          <div class="c-top">
-            <span class="badge e{{ c.id_estado }}">{{ c.estado }}</span>
-            <span class="tile"><app-icon name="file" [size]="20" /></span>
-            <div class="c-row">
-              <div class="c-id">
-                <div class="codigo" [title]="c.codigo">{{ c.codigo }}</div>
-                <span class="tipo" [title]="tipoLabel(c)">{{ tipoLabel(c) }}</span>
-              </div>
+            <div class="cd-head">
+              <span class="badge e{{ c.id_estado }}">{{ c.estado }}</span>
+              <span class="cd-tipo" [title]="tipoLabel(c)">{{ tipoLabel(c) }}</span>
               @if (c.asig?.length) {
                 @let asg = c.asig ?? [];
                 <div class="asig-stack" role="group" aria-label="Asignada a">
@@ -361,18 +356,27 @@
                 </div>
               }
             </div>
-          </div>
 
-          <div class="c-body">
+            <div class="cd-code">
+              <b [title]="c.codigo">{{ c.codigo }}</b>
+              <button type="button" class="cp" [class.ok]="copiado() === c.codigo" title="Copiar código"
+                      [attr.aria-label]="'Copiar código ' + c.codigo" (click)="copiar(c.codigo, $event)">
+                @if (copiado() === c.codigo) {
+                  <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+                } @else {
+                  <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                }
+              </button>
+            </div>
+
             @if (c.resultado === 'ADJUDICADO' || c.resultado === 'DESIERTO' || c.resultado === 'MIXTO') {
-              <div class="src-line">
-                <span class="res" [class.res-des]="c.resultado === 'DESIERTO'">{{ c.resultado }}</span>
-              </div>
+              <div class="src-line"><span class="res" [class.res-des]="c.resultado === 'DESIERTO'">{{ c.resultado }}</span></div>
             }
 
             <h3 [title]="c.descripcion">{{ c.descripcion }}</h3>
 
             <div class="ent" [title]="c.entidad"><app-icon name="building" [size]="14" /> <span>{{ c.entidad }}</span></div>
+
             @if (c.lineas?.length) {
               <div class="lin-tags">
                 @for (l of c.lineas ?? []; track l.id) { <span class="lin-tag">{{ l.nombre }}</span> }
@@ -392,7 +396,7 @@
                   <small>{{ k.es_mia ? 'Tú' : (k.por ? primerNombre(k.por_nombre) : 'Portal') }}</small>
                 </div>
                 <div class="cot-info">
-                  <b class="cot-est"><i></i>{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
+                  <b class="cot-est">{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
                   @if (k.total > 0) {
                     <span class="cot-monto">S/ {{ k.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
                   }
@@ -401,11 +405,9 @@
               </div>
             }
 
-
             <div class="dat">
               @let ini = fechaPartes(c.fec_ini_cot);
               @let fin = fechaPartes(c.fec_fin_cot);
-
               <div class="dc">
                 <small>Inicio</small>
                 <b class="f">{{ ini.dia }}</b>
@@ -430,25 +432,18 @@
                 <b><app-icon name="clip" [size]="13" /> {{ c.n_archivos ?? conteoArch()[c.id_contrato] ?? '—' }}</b>
               </div>
             </div>
+
+            @if (c.id_estado === 2) {
+              <div class="cd-bar" aria-hidden="true"><i [style.width.%]="progreso(c)"></i></div>
+            }
           </div>
 
+          <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c, sm: false }" />
 
-          <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c }" />
-
-          <div class="c-foot">
+          <div class="cd-foot">
             <span class="publicado" [title]="'Publicado: ' + fecha(c.fec_publica)">
               <app-icon name="clock" [size]="13" /> Publicado {{ hace(c.fec_publica) }}
             </span>
-            @if (disp) {
-              <button type="button" class="cta" (click)="cotizar(c); $event.stopPropagation()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
-                Cotizar
-              </button>
-            } @else {
-              <button type="button" class="cta ghost" (click)="abrir(c); $event.stopPropagation()">
-                <app-icon name="eye" [size]="14" /> Ver detalle
-              </button>
-            }
           </div>
         </article>
       } @empty {
@@ -472,18 +467,31 @@
             <th class="h-md">Tipo</th>
             <th>Descripción</th>
             <th class="h-lg">Entidad</th>
-            <th class="h-sm">Vencimiento</th>
+            <th class="h-sm">Vence</th>
             <th>Restante</th>
             <th class="h-md c">Arch.</th>
-            <th class="c"></th>
+            <th class="c">Acciones</th>
           </tr>
         </thead>
         <tbody>
           @for (c of lista()?.items ?? []; track c.id_contrato) {
             @let e = est(c);
             @let disp = disponible(c);
+            @let fv = fechaPartes(c.fec_fin_cot);
             <tr [class.disp]="disp" [attr.data-obj]="c.objeto" (click)="abrir(c)" tabindex="0" (keyup.enter)="abrir(c)">
-              <td class="t-cod"><b>{{ c.codigo }}</b></td>
+              <td class="t-cod">
+                <div class="cod-w">
+                  <b [title]="c.codigo">{{ c.codigo }}</b>
+                  <button type="button" class="cp" [class.ok]="copiado() === c.codigo" title="Copiar código"
+                          [attr.aria-label]="'Copiar código ' + c.codigo" (click)="copiar(c.codigo, $event)">
+                    @if (copiado() === c.codigo) {
+                      <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+                    } @else {
+                      <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                    }
+                  </button>
+                </div>
+              </td>
               <td><span class="badge e{{ c.id_estado }}">{{ c.estado }}</span></td>
               <td class="h-md"><span class="tipo-t">{{ tipoLabel(c) }}</span></td>
               <td class="t-desc">
@@ -506,7 +514,7 @@
                       <small>{{ k.es_mia ? 'Tú' : (k.por ? primerNombre(k.por_nombre) : 'Portal') }}</small>
                     </div>
                     <div class="cot-info">
-                      <b class="cot-est"><i></i>{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
+                      <b class="cot-est">{{ k.estado === 'enviada' ? 'Cotizada' : 'Borrador' }}</b>
                       @if (k.total > 0) {
                         <span class="cot-monto">S/ {{ k.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
                       }
@@ -514,7 +522,6 @@
                     </div>
                   </div>
                 }
-
                 @if (c.asig?.length) {
                   @let asg = c.asig ?? [];
                   <div class="asig-stack en-tabla" role="group" aria-label="Asignada a">
@@ -527,8 +534,8 @@
                 }
               </td>
               <td class="h-lg t-ent"><span>{{ c.entidad }}</span></td>
-              <td class="h-sm t-fec">{{ fecha(c.fec_fin_cot) }}</td>
-              <td><span class="est-t {{ e.tipo }}">{{ e.valor }}</span></td>
+              <td class="h-sm t-fec"><b>{{ fv.dia }}</b><em>{{ fv.hora }}</em></td>
+              <td><span class="est-t {{ e.tipo }}">{{ restante(c) }}</span></td>
               <td class="h-md c">
                 @let na = c.n_archivos ?? conteoArch()[c.id_contrato];
                 @if (na != null) {
@@ -536,17 +543,7 @@
                 }
               </td>
               <td class="c t-act">
-                <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c }" />
-                <div class="acts">
-                  @if (disp) {
-                    <button type="button" class="ojo cot" (click)="cotizar(c); $event.stopPropagation()">
-                      <span>Cotizar</span>
-                    </button>
-                  }
-                  <button type="button" class="ojo ico" aria-label="Ver detalle" title="Ver detalle" (click)="abrir(c); $event.stopPropagation()">
-                    <app-icon name="eye" [size]="15" />
-                  </button>
-                </div>
+                <ng-container [ngTemplateOutlet]="acciones" [ngTemplateOutletContext]="{ $implicit: c, sm: true }" />
               </td>
             </tr>
           } @empty {
@@ -836,20 +833,47 @@
 
 
 
-<ng-template #acciones let-c>
-  <div class="acc" (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
-    <button type="button" [class.on]="marcaDe(c) === 'seguimiento'"
-            (click)="marcar(c.id_contrato, marcaDe(c) === 'seguimiento' ? '' : 'seguimiento', marcaDe(c))">
-      {{ marcaDe(c) === 'seguimiento' ? '★ Siguiendo' : '☆ Seguir' }}
+<ng-template #acciones let-c let-sm="sm">
+  @let m = marcaDe(c);
+  @let puedoCot = auth.puede('menor:cotizar');
+  <div class="dock" [class.sm]="sm" role="toolbar" aria-label="Acciones del contrato"
+       (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
+
+    <button type="button" class="ib" [class.on]="m === 'seguimiento'" [attr.aria-pressed]="m === 'seguimiento'"
+            [attr.title]="m === 'seguimiento' ? 'Dejar de seguir' : 'Seguir'"
+            [attr.aria-label]="m === 'seguimiento' ? 'Dejar de seguir' : 'Seguir'"
+            (click)="marcar(c.id_contrato, m === 'seguimiento' ? '' : 'seguimiento', m)">
+      <svg class="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
     </button>
-    @if (auth.puede('menor:cotizar')) {
-      <button type="button" (click)="asignarRapido(c, auth.usuario()?.id)">Asignarme</button>
-      <button type="button" (click)="abrirAsignar(c)">Asignar…</button>
+
+    @if (puedoCot) {
+      <button type="button" class="ib" title="Asignarme" aria-label="Asignarme" (click)="asignarRapido(c, auth.usuario()?.id)">
+        <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+      </button>
+      <button type="button" class="ib" title="Asignar a otra persona" aria-label="Asignar a otra persona" (click)="abrirAsignar(c)">
+        <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+      </button>
     }
-    @if (marcaDe(c) === 'descartado') {
-      <button type="button" (click)="marcar(c.id_contrato, '', 'descartado')">Restaurar</button>
+
+    @if (m === 'descartado') {
+      <button type="button" class="ib" title="Restaurar" aria-label="Restaurar" (click)="marcar(c.id_contrato, '', 'descartado')">
+        <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
     } @else {
-      <button type="button" class="des" title="Ocultar solo para mí" (click)="marcar(c.id_contrato, 'descartado', marcaDe(c))">Descartar</button>
+      <button type="button" class="ib des" title="Descartar (solo para ti)" aria-label="Descartar" (click)="marcar(c.id_contrato, 'descartado', m)">
+        <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>
+      </button>
+    }
+
+    <button type="button" class="ib" title="Ver detalle" aria-label="Ver detalle" (click)="abrir(c)">
+      <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+
+    @if (disponible(c)) {
+      <button type="button" class="ib cot" title="Cotizar" aria-label="Cotizar" (click)="cotizar(c)">
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg>
+        <span class="lbl">Cotizar</span>
+      </button>
     }
   </div>
 </ng-template>
@@ -857,19 +881,30 @@
 @if (asignarA(); as c) {
   <div class="as-bg" (click)="asignarA.set(null)">
     <div class="as-box" role="dialog" aria-modal="true" aria-label="Asignar responsable" (click)="$event.stopPropagation()">
-      <b>Asignar responsable</b>
-      <small>{{ c.codigo }}</small>
-      @for (m of equipo(); track m.id) {
-        <button type="button" [disabled]="asignando()" (click)="asignarRapido(c, m.id)">
-          {{ m.id === auth.usuario()?.id ? 'Yo (' + m.nombre + ')' : m.nombre }}
+      <header class="as-h">
+        <div>
+          <b>Asignar responsable</b>
+          <small>{{ c.codigo }}</small>
+        </div>
+        <button type="button" class="x" aria-label="Cerrar" (click)="asignarA.set(null)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
-      }
+      </header>
+      <p class="as-sub">Toca a la persona para asignarle este contrato.</p>
+      <div class="as-grid">
+        @for (m of equipo(); track m.id) {
+          <button type="button" class="miembro" [disabled]="asignando()" [attr.title]="m.nombre" (click)="asignarRapido(c, m.id)">
+            <span class="av t{{ tono(m.id) }}">{{ iniciales(m.nombre) }}</span>
+            <span class="m-name">{{ m.id === auth.usuario()?.id ? 'Yo' : m.nombre }}</span>
+          </button>
+        } @empty {
+          <span class="muted">Cargando equipo…</span>
+        }
+      </div>
       @if (errorAsig()) { <p class="sesion-error">{{ errorAsig() }}</p> }
-      <button type="button" (click)="asignarA.set(null)">Cancelar</button>
     </div>
   </div>
 }
-
 @if (aviso(); as a) {
   <div class="aviso" role="status">
     <span>{{ a.texto }}</span>

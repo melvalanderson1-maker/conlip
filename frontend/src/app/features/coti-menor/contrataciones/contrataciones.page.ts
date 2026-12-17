@@ -474,6 +474,46 @@ recargar(resetPage = true): void {
   }
 
 
+    // ---- Copiar código ----
+  readonly copiado = signal<string>('');
+  private copiadoT: ReturnType<typeof setTimeout> | null = null;
+
+  async copiar(texto: string, ev: Event): Promise<void> {
+    ev.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch { /* sin permiso */ }
+      ta.remove();
+    }
+    this.copiado.set(texto);
+    if (this.copiadoT) clearTimeout(this.copiadoT);
+    this.copiadoT = setTimeout(() => this.copiado.set(''), 1600);
+  }
+
+  /** % de la ventana de cotización que ya pasó (0-100) */
+  progreso(c: Contrato): number {
+    const ini = this.parse(c.fec_ini_cot);
+    const fin = this.parse(c.fec_fin_cot);
+    if (!ini || !fin || c.id_estado !== 2) return 0;
+    const total = fin.getTime() - ini.getTime();
+    if (total <= 0) return 100;
+    return Math.min(100, Math.max(0, ((Date.now() - ini.getTime()) / total) * 100));
+  }
+
+  /** Texto corto para la columna "Restante" de la tabla (siempre 1 línea) */
+  restante(c: Contrato): string {
+    if (c.id_estado !== 2) return '—';
+    const e = this.est(c);
+    return e.label === 'Inicia' ? 'En ' + this.inicioEn(c.fec_ini_cot) : e.valor;
+  }
+
   primerNombre(n: string | null | undefined): string {
     return (n ?? '').trim().split(/\s+/)[0] || '—';
   }
